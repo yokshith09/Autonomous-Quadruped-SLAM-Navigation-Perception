@@ -414,7 +414,7 @@ Scene 1: [`runs/20261115_001709`](runs/20261115_001709/REPORT.md) (30 min). Scen
 | Control step, median / 95th percentile | 34 / 140 ms | 23 / 160 ms | |
 | Process CPU, mean (simulator excluded) | 52 % of one core | 66 % of one core | |
 
-In scene 2 the robot followed a 70-waypoint operator route **through the damaged building**: it entered at about 218 s and left through the north doorway at about 594 s.
+**Scene 2 and the damaged building.** The operator route (70 waypoints) was meant to cross the building from its south entry to its north doorway. The true path shows this did **not** happen as one pass. The robot went into the building's west part from the south at about 185 s and left the same way at about 297 s. At about 602 s it entered through the **north gap**, reached the inner room at about 640 s (true position 0.86, 2.70) and left through the north gap at about 669 s. It never walked south to north through the building in one go, and it came within 0.61 m of the east-room waypoint but not closer than that. This is measured from `trajectory.csv`.
 
 ### 11.2 Localisation against other methods, identical recordings
 
@@ -441,7 +441,7 @@ Same scenes, same robot, same time. Only the goal rule changes (`--frontier-stra
 | Stuck events | 1 / 5 | 18 / 7 | **3 vs 12.5** |
 | Position error | 14.8 / 28.8 cm | 17.5 / 36.2 cm | 21.8 vs 26.9 cm |
 | Map F1 | 88.8 / 67.1 % | 89.1 / 52.1 % | 78.0 vs 70.6 % |
-| Went through the building (scene 2) | yes | no | |
+| Reached the building's inner room (scene 2) | yes, via the north gap | no, only the south edge for about 55 s | |
 
 In scene 1 the two maps are equally accurate (F1 88.8 vs 89.1 %); the difference there is coverage and stuck events.
 
@@ -505,7 +505,7 @@ In scene 2 the position error stays near 11 cm for the first 17 minutes and then
 
 <p align="center"><img src="docs/report_phase2/scene1.png" width="900" alt="Scene 1: layout, and the map built by the robot with true and estimated paths"></p>
 
-**Scene 2, rescue field, 40-minute run through the damaged building.**
+**Scene 2, rescue field, 40-minute run.** The path enters the building's inner room from the north; it does not cross the building from south to north (see [11.1](#111-final-runs-two-environments-same-code)).
 
 <p align="center"><img src="docs/report_phase2/scene2_full.png" width="900" alt="Scene 2: layout, and the map built by the robot with true and estimated paths"></p>
 
@@ -520,6 +520,7 @@ In scene 2 the position error stays near 11 cm for the first 17 minutes and then
 - **Simulation only.** All navigation results come from CoppeliaSim. No real-robot run exists.
 - **Simulation shortcut in turning.** The robot's heading is set directly by the script; only forward walking uses the gait. A real robot would have to turn with its legs.
 - **Per-scene settings.** Leg-odometry calibration, gyro calibration time, map size and (in scene 2) the operator route and required waypoints are set in a scene profile. Some choices were made by replaying recorded runs. This is a tuned system, not a plug-and-play one.
+- **The building was entered, not crossed.** In scene 2 the robot reached the building's inner room through the north gap, but never made the intended south-to-north crossing of the operator route in one pass.
 - **Single live runs.** Each final result is one run per scene. Variation is measured only by seeded replay, not by repeated live runs.
 - **Error grows over long open floor.** The camera sees 60 degrees, so open areas give few walls to match; in scene 2 about 74 % of scans are rejected and position relies on the legs.
 - **Not a hard real-time loop.** The median control step (34 and 23 ms) fits the 50 ms tick of 20 Hz, but the 95th percentile (140 and 160 ms) does not, and a simulated 30-minute run took about 52 minutes of wall-clock time including the simulator.
