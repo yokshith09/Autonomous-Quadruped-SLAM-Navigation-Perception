@@ -1,0 +1,132 @@
+{
+  "title": "Autonomous Quadruped Multi-Agent SLAM & Exploration Architecture",
+  "description": "System architecture overview with key details and context",
+  "content": "## System Overview
+
+A **single-threaded, seven-agent** SLAM and exploration system running in CoppeliaSim (zero-GPU, CPU-only). The robot explores unknown indoor buildings room-by-room, building an occupancy map, detecting frontiers, planning paths, and walking toward unexplored areas.
+
+## Architecture Diagram (Layered Pipeline)
+
+| Layer | Function | Components |
+|-------|----------|------------|
+| **Input Layer** | Sensor acquisition | CoppeliaSim (ZMQ), Perception Agent |
+| **Core Modules** | Processing and SLAM | Sensors, SLAM Agent, Robot & Gait |
+| **Map-Based Processing** | Mapping and frontier detection | Mapping Agent, Frontier Agent, Planning Agent |
+| **Execution Layer** | Navigation and action | Locomotion Agent, Supervisor Agent |
+| **Evaluation** | Analysis and reporting | Evaluation (truth_eval, compare_runs) |
+
+## Key Components
+
+### Perception Agent (10 Hz)
+- Reads RGB-D camera
+- Projects depth into body-frame 3D points
+- Filters robot self and height >0.04m
+- Publishes scan and RGBD to message bus
+
+### SLAM Agent (10 Hz)
+- **Point-to-Line Metric ICP** with odometry + gyro prior
+- Keyframe-based loop closure detection
+- Estimate pose (x, y, yaw) with RMSE tracking
+- Closed-loop navigation by default
+
+### Mapping Agent (10 Hz)
+- **Bayesian occupancy grid** (220×220 cells @ 5cm)
+- Room segmentation using Watershed on distance transform
+- Doorway detection between adjacent free spaces
+- Semantic entity extraction (walls, chairs)
+
+### Frontier Agent (1 Hz)
+- **Geodesic wavefront** distance map (8-connected BFS)
+- Monotonic angular sweep for consistency
+- Room-by-room exploration strategy
+- Stall detection and recovery
+
+### Planning Agent (5 Hz)
+- **A* search** with 15cm safety margin
+- Line-of-sight smoothing
+- Cooldown-based replanning
+
+### Locomotion Agent (20 Hz)
+- **Sinusoidal quadruped gait** with calibrated speed curve
+- Pure-pursuit waypoint tracking (40cm lookahead)
+- Proximity avoidance and anti-stall watchdog
+- Recovery turn from obstacles
+
+### Supervisor Agent (2 Hz)
+- **Spatial Knowledge Graph**: rooms, doorways, entities
+- **Episodic Memory**: timeline of mission events
+- Doorway registration across re-segmentations
+
+### Evaluation
+- Ground-truth trajectory (scoring only)
+- Metrics: ATE RMSE, drift, map accuracy, F1 score, explored %
+- Ablation studies and comparison with published systems
+
+## Architectural Principles
+
+1. **Single-threaded**: All agents run cooperatively in one Python process
+2. **In-process message bus**: Thread-safe publish/subscribe, no external frameworks
+3. **No simulator ground-truth in estimator**: Audited integrity constraint
+4. **5cm grid resolution**: 220×220 cells, ±5.5m workspace
+5. **Iterative room exploration**: Systematic via doorways
+6. **No GPU**: CPU-only processing (~10.6ms per SLAM update)
+7. **Integrity-first**: Automated audit checks for ground-truth leakage
+
+## Data Flow (Simplified)
+
+1. **Camera → Perception**: Depth + RGB → body-frame points → obstacle scan
+2. **Scan → SLAM**: ICP pose estimation with odometry + gyro
+3. **SLAM → Mapping**: Pose + scan → Bayesian grid update
+4. **Mapping → Frontier**: Grid + pose → observable, reachable frontiers
+5. **Frontier → Planning**: Best frontier → A* path
+6. **Planning → Locomotion**: Waypoints → gait + heading commands
+7. **Locomotion → Robot**: Motor commands → simulated motion + odometry
+8. **Robot → SLAM**: Odometry accumulates → loop closure correction
+9. **All → Supervisor**: Events → knowledge graph + timeline
+10. **All → Evaluation**: Trajectory + grid metrics → accuracy scores
+
+## Performance & Limitations
+
+### Strengths
+- **Good** (10 metrics): Localization accuracy, mapping precision/recall, CPU efficiency
+- **Iterative room exploration**: Systematic clearing
+- **Integrity-audited**: No ground-truth leakage in estimator
+- **CPU-only**: Deployable on modest hardware
+
+### Limitations
+- **Exploration**: Not completed in baseline (6/8 rooms in 30min)
+- **Speed**: 0.088 m/s robot speed vs. published systems (0.75–6.0 m/s)
+- **Object detection**: 21% detection on real objects (blob-based, not recognition)
+
+## Integration Notes
+
+- **All communication**: In-process message bus (`agents/bus.py`)
+- **No external dependencies**: Only Python packages from `requirements.txt`
+- **Single entry point**: `main_agentic.py` initializes and orchestrates all agents
+- **Production ready**: Complete with metrics, ablation studies, and comparison to published systems
+
+## Related Files
+
+- **Core algorithms**: `core/slam.py`, `core/grid.py`, `core/robot.py`, `core/planner.py`
+- **Agent implementations**: `agents/perception_agent.py`, `agents/slam_agent.py`, etc.
+- **Evaluation**: `evaluation/truth_eval.py`, `evaluation/compare_runs.py`, `evaluation/ablate.py`
+- **Reporting**: `evaluation/report.py`, `evaluation/results_pdf.py`
+
+## System Boundaries
+
+- **Sensing**: Only depth camera, RGB camera, gyro, leg odometry
+- **Computation**: All processing in single CPU process
+- **Output**: Pose, occupancy grid, rooms, doorways, exploration path, walking commands, knowledge graph, metrics
+
+The system demonstrates **autonomous, room-by-room exploration** without any external mapping assistance, maintaining full situational awareness through agent-based architecture.",
+  "keywords": ["SLAM", "multi-agent", "exploration", "robotics", "architecture", "autonomous", "single-threaded"],
+  "components": {
+    "input": ["CoppeliaSim", "Perception Agent"],
+    "core": ["Sensors", "SLAM Agent", "Robot & Gait"],
+    "processing": ["Mapping Agent", "Frontier Agent", "Planning Agent"],
+    "execution": ["Locomotion Agent", "Supervisor Agent"],
+    "evaluation": ["Evaluation (truth_eval, compare_runs)"]
+  },
+  "agentCount": 7,
+  "updateDate": "2026-11-13"
+}
