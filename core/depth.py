@@ -1,0 +1,136 @@
+"""Depth camera -> low obstacles the 2D lidar cannot see (LIMO Pro: Orbbec Dabai on the front, lidar on top).
+
+The lidar measures one horizontal plane at its own height; a chair seat edge, a low box or a table crossbar below or
+above that plane is invisible to it. The depth image sees everything in front of the robot between the floor and the
+robot's height. This module turns it into 2D obstacle points (robot frame, x forward, y left) and keeps them in a
+camera layer of the occupancy grid that lidar rays cannot erase (a lidar ray passes over a low obstacle and would mark
+its cells free); only the camera itself clears them, when it sees floor there.
+
+Camera pose is not assumed: at start (robot still) the floor plane is fitted in the depth image, which gives the
+camera's height and tilt. If the fit fails the profile's camera_height_m / camera_pitch_deg are used and the run says so.
+Pure NumPy; no ROS here.
+"""
+import math
+
+import numpy as np
+
+
+class DepthObstacles:
+    def __init__(self, cam_x=0.10, cam_y=0.0, height_m=0.15, pitch_deg=0.0, min_h=0.04, max_h=0.40,
+                 min_range=0.25, max_range=2.5, stride=6):
+        self.cam_x, self.cam_y = cam_x, cam_y   # camera position on the robot (m, robot frame); profile values
+        self.min_h, self.max_h = min_h, max_h   # obstacle band above the floor (robot is about 0.25 m tall)
+        self.min_range, self.max_range = min_range, max_range
+        self.stride = stride                    # use every stride-th pixel (640x400 -> ~7000 points)
+        self.K = None                           # fx, fy, cx, cy from camera_info
+        self.calibrated = False
+        self.set_floor_from_pose(height_m, pitch_deg)
+
+    def set_floor_from_pose(self, height_m, pitch_deg):
+        """Floor plane n.p + d = 0 in the camera optical frame (x right, y down, z forward); n points up."""
+        th = math.radians(pitch_deg)   # positive = camera looks down
+        self.n = np.array([0.0, -math.cos(th), -math.sin(th)])
+        self.d = float(height_m)
+        self._axes()
+
+    def _axes(self):
+        f = np.array([0.0, 0.0, 1.0]) - self.n[2] * self.n   # optical axis projected on the floor = robot forward
+        self.fwd = f / np.linalg.norm(f)
+        self.left = np.cross(self.n, self.fwd)
+
+    @property
+    def height_m(self):
+        return self.d
+
+    @property
+    def pitch_deg(self):
+        return math.degrees(math.asin(max(-1.0, min(1.0, -self.n[2]))))
+
+    def set_intrinsics(self, k):
+        """k: the 9 values of sensor_msgs/CameraInfo.k (row-major 3x3)."""
+        if k[0] > 0 and k[4] > 0:
+            self.K = (float(k[0]), float(k[4]), float(k[2]), float(k[5]))
+
+    def cloud(self, depth_m):
+        """Depth image (metres, 0 = no data) -> (N, 3) points in the camera optical frame, every stride-th pixel."""
+        fx, fy, cx, cy = self.K
+        s = self.stride
+        z = depth_m[::s, ::s]
+        v, u = np.mgrid[0:depth_m.shape[0]:s, 0:depth_m.shape[1]:s]
+        ok = np.isfinite(z) & (z >= self.min_range) & (z <= self.max_range)
+        z, u, v = z[ok], u[ok], v[ok]
+        return np.column_stack([(u - cx) * z / fx, (v - cy) * z / fy, z])
+
+    def heights(self, p):
+        return p @ self.n + self.d
+
+    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0):
+        """Fit the floor plane near the current estimate. Returns a dict (height, pitch, inliers, rms) or None."""
+        if self.K is None:
+            return None
+        p = self.cloud(depth_m)
+        if len(p) < 200:
+            return None
+        for b in (band, 0.03, 0.02):                # coarse band around the guess, then tighten on the fit
+            sel = p[np.abs(self.heights(p)) < b]
+            if len(sel) < 150:
+                return None
+            c = sel.mean(axis=0)
+            n = np.linalg.svd(sel - c, full_matrices=False)[2][2]
+            if n[1] > 0:
+                n = -n                              # up is -y in the optical frame
+            if math.degrees(math.acos(min(1.0, abs(float(n @ self.n))))) > max_tilt_change_deg:
+                return None
+            self.n, self.d = n, float(-n @ c)
+        res = self.heights(sel)
+        self._axes()
+        self.calibrated = True
+        return {"height_m": round(self.d, 3), "pitch_deg": round(self.pitch_deg, 1), "inliers": int(len(sel)),
+                "rms_m": round(float(np.sqrt(np.mean(res ** 2))), 4)}
+
+    def split(self, depth_m):
+        """-> (obstacle_xy, floor_xy): robot-frame 2D points of pixels in the obstacle band and of floor pixels."""
+        if self.K is None:
+            return np.zeros((0, 2)), np.zeros((0, 2))
+        p = self.cloud(depth_m)
+        h = self.heights(p)
+        xy = np.column_stack([p @ self.fwd + self.cam_x, p @ self.left + self.cam_y])
+        return xy[(h >= self.min_h) & (h <= self.max_h)], xy[np.abs(h) < 0.02]
+
+
+def depth_to_metres(msg_data, height, width, step, encoding):
+    """sensor_msgs/Image depth -> float32 metres (16UC1 in mm, 32FC1 in m). None for other encodings."""
+    buf = np.frombuffer(bytes(msg_data), np.uint8)
+    if encoding in ("16UC1", "mono16"):
+        return buf.view(np.uint16).reshape(height, step // 2)[:, :width].astype(np.float32) / 1000.0
+    if encoding == "32FC1":
+        return buf.view(np.float32).reshape(height, step // 4)[:, :width].copy()
+    return None
+
+
+class CameraLayer:
+    """Grid-sized log-odds layer written only by the camera. Occupied cells are forced occupied in the map."""
+    HIT, MISS, LO, HI, OCC = 0.85, -0.4, -2.0, 3.5, 1.2
+
+    def __init__(self, shape):
+        self.L = np.zeros(shape, np.float32)
+
+    def update(self, grid, obstacle_w, floor_w):
+        for pts, delta in ((floor_w, self.MISS), (obstacle_w, self.HIT)):
+            if len(pts) == 0:
+                continue
+            gx = np.floor((pts[:, 0] - grid.x_min) / grid.res).astype(int)
+            gy = np.floor((pts[:, 1] - grid.y_min) / grid.res).astype(int)
+            ok = (gx >= 0) & (gx < grid.width) & (gy >= 0) & (gy < grid.height)
+            cells = np.unique(gy[ok] * grid.width + gx[ok])   # one update per cell per frame
+            flat = self.L.reshape(-1)
+            flat[cells] = np.clip(flat[cells] + delta, self.LO, self.HI)
+
+    def occupied(self):
+        return self.L >= self.OCC
+
+    def apply(self, grid):
+        """Force camera obstacles into the map (after each lidar update, which would free them)."""
+        occ = self.occupied()
+        grid.grid_log_odds[occ] = np.maximum(grid.grid_log_odds[occ], grid.l_max)
+        return int(np.count_nonzero(occ))

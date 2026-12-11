@@ -1,0 +1,73 @@
+     0.43 [FRONTIER] Initialized in Room 1 -> Starting Intra-Room Sweep
+     0.45 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (1.03, 1.83) [Room 1] | GeoDist: 2.24m
+     0.47 [PLANNER] A* Path computed: 19 safe waypoints -> Target (1.03, 1.83)
+     1.45 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.53, 0.28) [Room 1] | GeoDist: 3.60m
+     1.47 [PLANNER] A* Path computed: 18 safe waypoints -> Target (3.53, 0.28)
+     3.14 [MAPPING] Grid: 6,107 free (6.2% explored) | 1 Rooms segmented | 0 Doorways
+     3.44 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 9 key events
+     5.72 [PLANNER] A* Path computed: 18 safe waypoints -> Target (3.53, 0.28)
+     6.15 [MAPPING] Grid: 6,253 free (6.4% explored) | 1 Rooms segmented | 0 Doorways
+     6.46 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 11 key events
+     9.16 [MAPPING] Grid: 6,268 free (6.4% explored) | 1 Rooms segmented | 0 Doorways
+     9.97 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 11 key events
+    12.25 [MAPPING] Grid: 6,513 free (6.7% explored) | 1 Rooms segmented | 0 Doorways
+    12.99 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 13 key events
+    15.34 [MAPPING] Grid: 6,660 free (6.8% explored) | 2 Rooms segmented | 1 Doorways
+    16.49 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 17 key events
+    17.49 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.83, 0.93) [Room 1] | GeoDist: 1.97m
+    17.51 [PLANNER] A* Path computed: 9 safe waypoints -> Target (3.83, 0.93)
+    18.44 [MAPPING] Grid: 8,614 free (8.8% explored) | 2 Rooms segmented | 1 Doorways
+    19.48 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 19 key events
+    20.99 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (5.53, 0.03) [Room 1] | GeoDist: 2.87m
+    21.00 [PLANNER] A* Path computed: 13 safe waypoints -> Target (5.53, 0.03)
+    21.44 [MAPPING] Grid: 9,431 free (9.8% explored) | 2 Rooms segmented | 2 Doorways
+    22.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 24 key events
+    24.54 [MAPPING] Grid: 9,568 free (9.9% explored) | 2 Rooms segmented | 2 Doorways
+    25.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 24 key events
+    27.64 [MAPPING] Grid: 9,562 free (9.9% explored) | 2 Rooms segmented | 2 Doorways
+    28.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 25 key events
+    30.14 [SLAM (CLOSED_LOOP_SLAM)] Pose (4.47, 0.08, -8.6°) | Keyframes: 11 | ICP Residual: 0.008m
+    30.14 [LOCOMOTION] State: [WALK] | Speed: 0.75 | Remaining Waypoints: 4
+    30.65 [MAPPING] Grid: 9,866 free (10.2% explored) | 2 Rooms segmented | 2 Doorways
+    31.49 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (5.43, 0.53) [Room 1] | GeoDist: 0.89m
+    31.49 [PLANNER] A* Path computed: 9 safe waypoints -> Target (5.43, 0.53)
+    31.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 26 key events
+    33.74 [MAPPING] Grid: 9,945 free (10.4% explored) | 2 Rooms segmented | 2 Doorways
+    34.48 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (2.78, -0.67) [Room 1] | GeoDist: 2.79m
+    34.51 [PLANNER] A* Path computed: 13 safe waypoints -> Target (2.78, -0.67)
+    35.48 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 27 key events
+    35.99 [FRONTIER] * Room 1 100% EXPLORED! Marked closed.
+    35.99 [FRONTIER] [INTER_ROOM_TRANSIT] Penetrating Doorway -> (2.83, 1.93)
+    36.22 [PLANNER] Target (2.83, 1.93) unreachable! Blacklisting & replanning...
+    36.22 [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.
+    36.69 [FRONTIER] [INTER_ROOM_TRANSIT] Penetrating Doorway -> (2.83, 1.93)
+    36.92 [PLANNER] Target (2.83, 1.93) unreachable! Blacklisting & replanning...
+    36.92 [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.
+    36.94 [MAPPING] Grid: 10,126 free (10.6% explored) | 2 Rooms segmented | 2 Doorways
+    37.39 [FRONTIER] [INTER_ROOM_TRANSIT] Penetrating Doorway -> (1.28, -0.38)
+    37.45 [PLANNER] A* Path computed: 21 safe waypoints -> Target (1.28, -0.38)
+    38.91 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    39.96 [MAPPING] Grid: 10,136 free (10.6% explored) | 2 Rooms segmented | 2 Doorways
+    41.91 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    42.99 [MAPPING] Grid: 10,121 free (10.7% explored) | 2 Rooms segmented | 2 Doorways
+    44.91 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    46.07 [MAPPING] Grid: 10,131 free (10.7% explored) | 2 Rooms segmented | 2 Doorways
+    47.92 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    49.17 [MAPPING] Grid: 10,213 free (10.8% explored) | 2 Rooms segmented | 2 Doorways
+    51.41 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    52.27 [MAPPING] Grid: 10,156 free (10.8% explored) | 2 Rooms segmented | 2 Doorways
+    54.41 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    55.34 [MAPPING] Grid: 10,250 free (10.9% explored) | 2 Rooms segmented | 2 Doorways
+    56.95 [FRONTIER] >>> ENTERED NEW ROOM 2 <<< Commencing INTRA_ROOM_SWEEP!
+    56.96 [FRONTIER] * Room 2 100% EXPLORED! Marked closed.
+    56.96 [FRONTIER] No candidate left. MISSION_COMPLETE -> patrolling stale areas.
+    56.97 [PLANNER] A* Path computed: 15 safe waypoints -> Target (0.00, 0.00)
+    57.44 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+    58.44 [MAPPING] Grid: 10,361 free (11.1% explored) | 2 Rooms segmented | 2 Doorways
+    60.18 [LOCOMOTION] State: [WALK] | Speed: 0.75 | Remaining Waypoints: 5
+    60.24 [SLAM (CLOSED_LOOP_SLAM)] Pose (1.24, -0.14, 173.0°) | Keyframes: 27 | ICP Residual: 0.007m
+    60.99 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+    61.47 [MAPPING] Grid: 10,354 free (11.1% explored) | 2 Rooms segmented | 2 Doorways
+    64.47 [FRONTIER] Back at the return point (0.00, 0.00): mission finished.
+    64.47 [FRONTIER] State: [MISSION_COMPLETE] | Active: Room 2 | Explored Rooms: [1, 2]
+    64.47 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events

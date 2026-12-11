@@ -1,0 +1,53 @@
+{
+ "run_id": "limo_20261212_000330",
+ "end_reason": "exploration complete, back at the start point",
+ "duration_s": 100.5,
+ "steps": 1991,
+ "loop_ms_p50": 7.0,
+ "loop_ms_p95": 22.6,
+ "loop_overruns": 15,
+ "stale_sensor_steps": 0,
+ "agent_errors": {},
+ "agent_error_counts": {
+  "PerceptionAgent": 0,
+  "SLAMAgent": 0,
+  "MappingAgent": 0,
+  "FrontierAgent": 0,
+  "PlanningAgent": 0,
+  "LocomotionAgent": 0,
+  "SupervisorAgent": 0
+ },
+ "final_estimate": [
+  0.133,
+  0.445,
+  -1.799
+ ],
+ "final_odometry": [
+  0.164,
+  0.133,
+  -1.732
+ ],
+ "returned_to_start": true,
+ "distance_from_start_estimate_m": 0.464,
+ "explored_pct": 11.2,
+ "free_area_m2": 25.0,
+ "loop_closures": 5,
+ "safety_stops": 0,
+ "driven_m_odometry": 15.49,
+ "visited_area_m2": 9.7,
+ "return_started_s": null,
+ "return_mode": "direct",
+ "camera": {
+  "frames_used": 478,
+  "floor_fit": {
+   "height_m": 0.152,
+   "pitch_deg": 10.3,
+   "inliers": 281,
+   "rms_m": 0.0027
+  },
+  "height_m_used": 0.152,
+  "pitch_deg_used": 10.3,
+  "obstacle_cells": 873
+ },
+ "snapshots": 0
+}

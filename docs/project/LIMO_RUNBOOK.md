@@ -83,6 +83,9 @@ keyboard teleop (`ros2 launch limo_bringup limon_teletop_keyboard.launch.py` in 
 
 ## 7. First autonomous run
 
+Start the camera first (another terminal): `ros2 launch astra_camera dabai.launch.py`. Without it the robot runs on the
+lidar alone and cannot see low obstacles (the terminal says `camera off` / `no floor fit`).
+
 ```
 python3 ros2_main.py --max-speed 0.15 --max-time 120
 ```

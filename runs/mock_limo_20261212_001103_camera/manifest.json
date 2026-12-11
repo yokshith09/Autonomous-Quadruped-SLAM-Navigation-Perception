@@ -1,0 +1,41 @@
+{
+ "run_id": "limo_20261212_001103",
+ "commit": "79f8b06",
+ "uncommitted_changes": false,
+ "args": {
+  "max_time": 180.0,
+  "max_speed": 0.2,
+  "no_drive": false,
+  "check": false,
+  "profile": "/mnt/e/project_phase1/Agentic_pipeline/config/scenes/limo.json",
+  "lidar_yaw_offset_deg": 0.0,
+  "self_mask_m": 0.1,
+  "scan_topic": "/scan",
+  "odom_topic": "/odom",
+  "imu_topic": "/imu",
+  "cmd_topic": "/cmd_vel",
+  "rate": 20.0,
+  "view_port": 8080,
+  "camera_topic": "/camera/color/image_raw",
+  "depth_topic": "/camera/depth/image_raw",
+  "depth_info_topic": "/camera/depth/camera_info",
+  "snapshot_every_m": 1.0
+ },
+ "profile": {
+  "name": "limo",
+  "note": "AgileX LIMO Pro, indoors. Lidar measured on the robot 2026-12-11: 220 deg field of view (-110..110 deg), rear 140 deg blind. camera_*: depth camera mounting; camera_x_m is an estimate, height and tilt are measured at start by the floor fit (these two are only the fallback). map_half_m: map window half-size around the start.",
+  "map_half_m": 8.0,
+  "gyro_calibration_s": 5.0,
+  "manhattan_gain": 0.0,
+  "narrow_gaps": false,
+  "clearance_m": 0.3,
+  "room_sweep": true,
+  "submap_keyframes": 8,
+  "return_home": true,
+  "camera_x_m": 0.1,
+  "camera_height_m": 0.15,
+  "camera_pitch_deg": 0.0
+ },
+ "max_v": 0.2,
+ "max_w": 0.8
+}

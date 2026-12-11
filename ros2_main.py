@@ -12,6 +12,7 @@ Live map and camera: open http://<robot-ip>:8080 in a browser on your PC (same W
 Results: runs/limo_<YYYYMMDD_HHMMSS>/ (summary.json, trajectory.csv, map, knowledge graph, timeline).
 """
 import argparse
+import builtins
 import json
 import math
 import os
@@ -26,6 +27,7 @@ from agents import (MessageBus, SLAMAgent, MappingAgent, FrontierAgent, Planning
                     SupervisorAgent)
 from agents.lidar_perception_agent import LidarPerceptionAgent
 from core import limo
+from core.depth import DepthObstacles, CameraLayer, depth_to_metres
 from core import planner as planner_module
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -145,14 +147,125 @@ def step_agent(agent, t, errors):
         errors[agent.name] = errors.get(agent.name, 0) + 1
 
 
-def map_image(agents, rows):
+class DepthInput:
+    """Depth camera -> camera obstacle layer of the map (core/depth.py). Fed from the ROS callbacks, stepped by the loop."""
+
+    def __init__(self, profile, grid):
+        self.cam = DepthObstacles(cam_x=float(profile.get("camera_x_m", 0.10)),
+                                  height_m=float(profile.get("camera_height_m", 0.15)),
+                                  pitch_deg=float(profile.get("camera_pitch_deg", 0.0)))
+        self.layer = CameraLayer(grid.grid_log_odds.shape)
+        self.grid = grid
+        self.msg, self.seq, self.done_seq = None, 0, 0
+        self.frames = 0
+        self.fit = None                 # floor fit result (camera height and tilt measured at start)
+        self.last_obstacles = 0         # obstacle pixels (sampled) in the last frame
+        self._near = (None, -1)
+        self.fit_reported = False
+
+    def on_image(self, m):
+        self.msg, self.seq = m, self.seq + 1
+
+    def on_info(self, m):
+        if self.cam.K is None:
+            self.cam.set_intrinsics(list(m.k))
+
+    def step(self, pose, calibrating):
+        """Process the newest frame once. While the robot stands still at the start, fit the floor plane."""
+        if self.msg is None or self.seq == self.done_seq or self.cam.K is None:
+            return False
+        self.done_seq = self.seq
+        m = self.msg
+        d = depth_to_metres(m.data, m.height, m.width, m.step, m.encoding)
+        if d is None:
+            return False
+        if calibrating:
+            fit = self.cam.fit_floor(d)
+            if fit is not None:
+                self.fit = fit
+            return False
+        obs, floor = self.cam.split(d)
+        self.frames += 1
+        self.last_obstacles = len(obs)
+        c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+        to_w = lambda q: np.column_stack([c * q[:, 0] - s * q[:, 1] + pose.x, s * q[:, 0] + c * q[:, 1] + pose.y])
+        self.layer.update(self.grid, to_w(obs), to_w(floor))
+        return True
+
+    def near_points_base(self, pose, radius_m=1.2):
+        """Camera-layer obstacles within radius_m, in the robot frame: used by the bumper stop and the obstacle
+        envelope, so an obstacle the camera saw stays known when it is too close for the camera (< ~0.25 m)."""
+        key = (round(pose.x, 2), round(pose.y, 2), round(pose.yaw, 2))
+        if self._near[1] == key:
+            return self._near[0]
+        g = self.grid
+        cx, cy = g.world_to_grid(pose.x, pose.y)
+        r = int(radius_m / g.res)
+        y0, x0 = max(0, cy - r), max(0, cx - r)
+        ys, xs = np.nonzero(self.layer.occupied()[y0:cy + r + 1, x0:cx + r + 1])
+        wx, wy = (xs + x0 + 0.5) * g.res + g.x_min, (ys + y0 + 0.5) * g.res + g.y_min
+        dx, dy = wx - pose.x, wy - pose.y
+        c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+        pts = np.column_stack([c * dx + s * dy, -s * dx + c * dy])
+        self._near = (pts, key)
+        return pts
+
+
+def measurements(robot, depth, grid, rows, driven_m, pose):
+    """Numbers for the terminal and the web page; each comes straight from a sensor or the map (see keys)."""
+    from core.live_view import visited_area_m2
+    def nearest(pts):
+        if pts is None or len(pts) == 0:
+            return "none"
+        r = np.hypot(pts[:, 0], pts[:, 1])
+        i = int(np.argmin(r))
+        return f"{r[i]:.2f} m at {math.degrees(math.atan2(pts[i, 1], pts[i, 0])):+.0f} deg"
+    cam_pts = depth.near_points_base(pose, radius_m=2.0) if depth is not None else None
+    return {
+        "pose": f"({pose.x:+.2f}, {pose.y:+.2f}) m, {math.degrees(pose.yaw):+.0f} deg",   # SLAM estimate
+        "driven_m": round(driven_m, 1),                                                    # wheel odometry
+        "mapped_m2": round(float(np.count_nonzero(grid.grid_log_odds <= grid.thresh_free)) * grid.res ** 2, 1),
+        "visited_m2": round(visited_area_m2(grid, [(r[1], r[2]) for r in rows[::10]]), 1),
+        "nearest_lidar": nearest(robot.scan_points()),       # from the robot centre, this scan
+        "nearest_camera": nearest(cam_pts) if depth is not None else "camera off",   # camera layer, within 2 m
+        "camera_cells": int(np.count_nonzero(depth.layer.occupied())) if depth is not None else 0,
+    }
+
+
+def route_agent_prints(log_path):
+    """Agents' own messages go to agent_log.txt (all of them, with time); the terminal keeps the decisions and
+    warnings, not the periodic statistics lines that hid them."""
+    log = open(log_path, "a", encoding="utf-8")
+    t0 = time.monotonic()
+    quiet = ("[MAPPING] Grid:", "Knowledge Graph:", "] State:", "[SLAM", "A* Path computed", "Detected new object",
+             "Proximity safety envelope")
+
+    def agent_print(*a, **k):
+        line = " ".join(str(x) for x in a)
+        log.write(f"{time.monotonic() - t0:9.2f} {line.strip()}\n")
+        log.flush()
+        if not any(q in line for q in quiet):
+            builtins.print(*a, **k)
+
+    import agents as pkg
+    for name in ("slam_agent", "mapping_agent", "frontier_agent", "planning_agent", "locomotion_agent",
+                 "supervisor_agent", "base", "lidar_perception_agent"):
+        mod = sys.modules.get(f"{pkg.__name__}.{name}")
+        if mod is not None:
+            mod.print = agent_print
+    return log
+
+
+def map_image(agents, rows, depth=None, info_lines=()):
+    from core import live_view
     slam, mapping, planning = agents[1], agents[2], agents[4]
     p = slam.pose_estimator.pose
-    trail = [(r[1], r[2]) for r in rows[::10]]
-    return mapping.grid.to_debug_image((p.x, p.y), p.yaw, path=list(planning.current_path or []), trajectory=trail)
+    trail = [(r[1], r[2]) for r in rows[::5]]
+    return live_view.render_map(mapping.grid, depth.layer.occupied() if depth else None, (p.x, p.y, p.yaw), trail,
+                                list(planning.current_path or []), info_lines=info_lines)
 
 
-def save_results(run_dir, agents, rows, summary):
+def save_results(run_dir, agents, rows, summary, depth=None):
     perception, slam, mapping, frontier, planning, locomotion, supervisor = agents
     os.makedirs(run_dir, exist_ok=True)
     with open(os.path.join(run_dir, "trajectory.csv"), "w", encoding="utf-8") as f:
@@ -162,7 +275,9 @@ def save_results(run_dir, agents, rows, summary):
     np.save(os.path.join(run_dir, "occupancy_log_odds.npy"), mapping.grid.grid_log_odds)
     try:
         import cv2
-        cv2.imwrite(os.path.join(run_dir, "map.png"), map_image(agents, rows))
+        cv2.imwrite(os.path.join(run_dir, "map.png"), map_image(agents, rows, depth))
+        if depth is not None:
+            np.save(os.path.join(run_dir, "camera_layer_log_odds.npy"), depth.layer.L)
     except Exception as e:
         print(f"  [WARN] map image not written: {e}")
     rep = supervisor.export_mission_report()
@@ -192,7 +307,12 @@ def main(argv=None):
     ap.add_argument("--rate", type=float, default=20.0, help="control loop rate in Hz (default 20)")
     ap.add_argument("--view-port", type=int, default=8080, help="live map web page port, 0 = off (default 8080)")
     ap.add_argument("--camera-topic", default="/camera/color/image_raw",
-                    help="camera image shown on the web page only (not used for mapping); '' = off")
+                    help="colour image for the web page and the snapshots (not used for mapping); '' = off")
+    ap.add_argument("--depth-topic", default="/camera/depth/image_raw",
+                    help="depth image: obstacles below/above the lidar plane go into the map; '' = off")
+    ap.add_argument("--depth-info-topic", default="/camera/depth/camera_info")
+    ap.add_argument("--snapshot-every-m", type=float, default=1.0,
+                    help="save a colour photo with its map pose every this many metres driven (0 = off)")
     args = ap.parse_args(argv)
 
     import rclpy
@@ -238,18 +358,31 @@ def main(argv=None):
         from sensor_msgs.msg import Image
         io.camera = None
         io.create_subscription(Image, args.camera_topic, lambda m: setattr(io, "camera", m), qos_profile_sensor_data)
+    depth = None
+    if args.depth_topic:
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import Image, CameraInfo
+        depth = DepthInput(profile, mapping.grid)
+        io.create_subscription(Image, args.depth_topic, depth.on_image, qos_profile_sensor_data)
+        io.create_subscription(CameraInfo, args.depth_info_topic, depth.on_info, qos_profile_sensor_data)
+        perception.extra_obstacles = lambda: depth.near_points_base(slam.pose_estimator.pose)
+        locomotion.robot.extra_points = perception.extra_obstacles
+    agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"))
+    snaps = []
     status = {"run": run_id, "state": "starting"}
+    info_lines = []
     if args.view_port:
         from core import live_view
         try:
-            live_view.start(args.view_port, lambda: map_image(agents, rows), lambda: getattr(io, "camera", None),
-                            lambda: status)
+            live_view.start(args.view_port, lambda: map_image(agents, rows, depth, info_lines),
+                            lambda: getattr(io, "camera", None), lambda: status)
             print(f"  Live map: http://<robot-ip>:{args.view_port}  (robot IP: hostname -I)")
         except OSError as e:
             print(f"  [WARN] live map not started on port {args.view_port}: {e}")
     calib = float(profile.get("gyro_calibration_s", 0.0))
     if calib > 0:
-        print(f"  Calibrating the gyro for {calib:.0f} s: keep the robot still.")
+        print(f"  Calibrating for {calib:.0f} s (gyro bias{', camera floor plane' if depth else ''}): keep the robot "
+              f"still.")
 
     def _stop_on_signal(signum, frame):   # SSH closed (SIGHUP) or kill (SIGTERM): stop and save like Ctrl+C
         raise KeyboardInterrupt
@@ -263,12 +396,15 @@ def main(argv=None):
     t0 = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
+    driven_m, prev_odom, return_started = 0.0, None, None
+    snap_dir = os.path.join(run_dir, "snapshots")
     try:
         while True:
             spin(io, rclpy)
             t = time.monotonic() - t0
             if t > args.max_time:
-                end_reason = f"mission time {args.max_time:.0f} s reached"
+                end_reason = (f"mission time {args.max_time:.0f} s reached"
+                              + (" while returning" if return_started is not None else ""))
                 break
             if getattr(frontier, "returned", False):
                 end_reason = "exploration complete, back at the start point"
@@ -287,6 +423,36 @@ def main(argv=None):
                 if perception._seen_seq != seq:   # SLAM and mapping only on a new scan; odometry accumulates between
                     step_agent(slam, t, errors)
                     step_agent(mapping, t, errors)
+                if depth is not None:
+                    calibrating = t < calib
+                    try:
+                        # Not while turning fast: a frame is a few tens of ms old, and at 0.8 rad/s that is 2-3 deg,
+                        # which put camera walls beside the lidar walls (mock run limo_20261212_000330).
+                        if abs(io.last_cmd[1]) <= 0.3:
+                            depth.step(slam.pose_estimator.pose, calibrating)
+                    except Exception as e:
+                        errors["DepthInput"] = errors.get("DepthInput", 0) + 1
+                        if errors["DepthInput"] == 1:
+                            print(f"  [CAMERA] depth frame failed: {e}")
+                    if not calibrating and not depth.fit_reported:
+                        depth.fit_reported = True
+                        if depth.fit:
+                            print(f"  [CAMERA] floor plane fitted: camera {depth.fit['height_m']:.3f} m above the "
+                                  f"floor, tilted {depth.fit['pitch_deg']:+.1f} deg, {depth.fit['inliers']} floor "
+                                  f"points, rms {depth.fit['rms_m'] * 1000:.0f} mm")
+                        else:
+                            print(f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
+                                  f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
+                    depth.layer.apply(mapping.grid)
+                # Keep time for the way home: start returning when the time left is what the trip back needs
+                # (straight-line distance at 60 % of the speed cap, plus 20 s), not when the clock runs out.
+                pz = slam.pose_estimator.pose
+                need = 20.0 + math.hypot(pz.x, pz.y) / max(0.05, 0.6 * limo.MAX_V)
+                if return_started is None and frontier.return_point is not None and t > args.max_time - need:
+                    return_started = t
+                    frontier.force_return = True
+                    print(f"  [RETURN] {args.max_time - t:.0f} s left, {math.hypot(pz.x, pz.y):.1f} m from the start: "
+                          f"returning now")
                 if step % 10 == 0:
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
@@ -297,23 +463,40 @@ def main(argv=None):
                 p = bus.get_latest("pose/slam")
                 if p is not None and io.odom_pose is not None:
                     rows.append((round(t, 3), p.x, p.y, p.yaw, *io.odom_pose, locomotion.state_str))
+                    if prev_odom is not None:
+                        driven_m += math.hypot(io.odom_pose[0] - prev_odom[0], io.odom_pose[1] - prev_odom[1])
+                    prev_odom = io.odom_pose
+                    cam = getattr(io, "camera", None)
+                    if args.snapshot_every_m > 0 and cam is not None and (
+                            not snaps or driven_m - snaps[-1][1] >= args.snapshot_every_m):
+                        from core.live_view import image_to_bgr
+                        img = image_to_bgr(cam)
+                        if img is not None:
+                            import cv2
+                            os.makedirs(snap_dir, exist_ok=True)
+                            name = f"{len(snaps):04d}.jpg"
+                            cv2.imwrite(os.path.join(snap_dir, name), img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                            snaps.append((round(t, 2), round(driven_m, 2), round(p.x, 3), round(p.y, 3),
+                                          round(p.yaw, 3), name))
                 if t - last_status > 1.0:
                     last_status = t
-                    g = bus.get_latest("map/grid")
-                    status.update({"t_s": round(t), "state": locomotion.state_str,
-                                   "frontier": getattr(frontier, "state", "-"),
-                                   "pose": f"({p.x if p else 0:+.2f}, {p.y if p else 0:+.2f}, "
-                                           f"{math.degrees(p.yaw) if p else 0:+.0f} deg)",
-                                   "mapped_m2": round(float(np.count_nonzero(
-                                       mapping.grid.grid_log_odds <= mapping.grid.thresh_free)) * GRID_RES ** 2, 1),
+                    m = measurements(locomotion.robot, depth, mapping.grid, rows, driven_m, slam.pose_estimator.pose)
+                    tgt = bus.get_latest("frontier/target")
+                    goal = "returning to start" if return_started is not None or frontier.state == "MISSION_COMPLETE" \
+                        else (f"exploring, target ({tgt.target_wx:+.1f}, {tgt.target_wy:+.1f})" if tgt else "exploring")
+                    status.clear()
+                    status.update({"run": run_id, "t_s": round(t), "goal": goal, "motion": locomotion.state_str,
+                                   **m, "cmd": f"v {io.last_cmd[0]:.2f} m/s, w {io.last_cmd[1]:+.2f} rad/s",
                                    "safety_stops": locomotion.robot.safety_stops})
+                    info_lines[:] = [f"t {t:.0f} s | {goal} | driven {m['driven_m']} m | mapped free {m['mapped_m2']} m2"
+                                     f" | visited {m['visited_m2']} m2 | camera obstacle cells {m['camera_cells']}"]
                 if t - last_print > 5.0:
                     last_print = t
-                    g = bus.get_latest("map/grid")
-                    print(f"  t={t:5.0f}s  pose ({p.x if p else 0:+.2f}, {p.y if p else 0:+.2f}, "
-                          f"{math.degrees(p.yaw) if p else 0:+.0f} deg)  {locomotion.state_str:<12} "
-                          f"frontier {getattr(frontier, 'state', '-'):<20} mapped {status.get('mapped_m2', 0):5.1f} m2  "
-                          f"cmd v={io.last_cmd[0]:.2f} w={io.last_cmd[1]:+.2f}", flush=True)
+                    st = status
+                    print(f"  t={t:4.0f}s {st.get('goal', '')} | pose {st.get('pose', '')} | driven {st.get('driven_m')} m"
+                          f" | mapped {st.get('mapped_m2')} m2, visited {st.get('visited_m2')} m2\n"
+                          f"         nearest: lidar {st.get('nearest_lidar')}, camera {st.get('nearest_camera')}"
+                          f" | {st.get('motion')} {st.get('cmd')} | stops {st.get('safety_stops')}", flush=True)
             loop_ms.append((time.perf_counter() - tick0) * 1000.0)
             step += 1
             next_tick += period
@@ -345,13 +528,29 @@ def main(argv=None):
                 mapping.grid.grid_log_odds <= mapping.grid.thresh_free)) * GRID_RES ** 2, 1),
             "loop_closures": len(slam.pose_estimator.loop_manager.loop_closures),
             "safety_stops": locomotion.robot.safety_stops,
+            "driven_m_odometry": round(driven_m, 2),
+            "visited_area_m2": round(__import__("core.live_view", fromlist=["x"]).visited_area_m2(
+                mapping.grid, [(r[1], r[2]) for r in rows[::10]]), 1),
+            "return_started_s": round(return_started, 1) if return_started is not None else None,
+            "return_mode": frontier.return_mode,
+            "camera": None if depth is None else {
+                "frames_used": depth.frames, "floor_fit": depth.fit,
+                "height_m_used": round(depth.cam.height_m, 3), "pitch_deg_used": round(depth.cam.pitch_deg, 1),
+                "obstacle_cells": int(np.count_nonzero(depth.layer.occupied()))},
+            "snapshots": len(snaps),
         }
         status["state"] = "finished: " + end_reason
         try:
-            save_results(run_dir, agents, rows, summary)
+            save_results(run_dir, agents, rows, summary, depth)
+            if snaps:
+                with open(os.path.join(run_dir, "snapshots", "index.csv"), "w", encoding="utf-8") as f:
+                    f.write("t_s,driven_m,est_x_m,est_y_m,est_yaw_rad,file\n")
+                    f.writelines(",".join(map(str, r)) + "\n" for r in snaps)
+            agent_log.close()
             print(f"  [DONE] {end_reason}. Results in {run_dir}")
-            print("  " + json.dumps({k: summary[k] for k in ("duration_s", "loop_ms_p50", "loop_ms_p95",
-                                                             "loop_overruns", "agent_errors", "returned_to_start")}))
+            print("  " + json.dumps({k: summary[k] for k in ("duration_s", "returned_to_start", "driven_m_odometry",
+                                                             "free_area_m2", "visited_area_m2", "safety_stops",
+                                                             "loop_ms_p95", "agent_errors")}))
         finally:
             io.destroy_node()
             rclpy.shutdown()

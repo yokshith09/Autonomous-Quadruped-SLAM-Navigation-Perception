@@ -392,3 +392,20 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Verified: tests 100 passed (Python 3.12); mock mission over ROS 2 Foxy in WSL (runs/mock_limo_20261211_174717):
   returned to start, 0 agent errors, 0 unreachable repeats, web page served map and status (camera 404, mock has none).
   Not yet verified on the real robot.
+
+## 2026-12-12 - depth camera for low obstacles, return on time, readable map and terminal (no robot access)
+
+- Owner: robot hit a chair the lidar did not see; wants camera in the map, live map on PC and robot screen, visited
+  places, only measured terminal output, reliable return, a use case. Full write-up: `docs/project/LIMO_STATUS.md`.
+- Built: `core/depth.py` (depth image -> obstacles 4-40 cm above the floor, floor-plane fit measures camera height and
+  tilt at start, camera layer lidar cannot erase; bumper stop and avoidance use it); return home on time (time kept back
+  for the trip, reachable goal near the start, retrace along breadcrumbs); map for people (`core/live_view.render_map`,
+  legend, sources by colour, visited floor, true-size robot, scale bar); terminal shows measured values with sources,
+  agent chatter to `agent_log.txt`; photos every 1 m with map pose; mock robot now has the real 220 deg lidar field,
+  a depth and colour camera and a 0.18 m box below the lidar plane.
+- Verified (mock over ROS 2 Foxy in WSL): camera off 4 collisions with the box (`runs/mock_limo_20261212_000800_no_camera`);
+  camera on 0 collisions (`_000330_camera_v1`, `_001103_camera`), returned to start; floor fit 0.152 m / 10.3 deg vs
+  true 0.15 m / 10 deg. Tests 103 passed. Real robot: not tested (list in LIMO_STATUS.md section 5).
+- Simulator path: the return goal is now a reachable cell within the return radius (was the exact point); other shared
+  changes are switches that default to the old behaviour.
+

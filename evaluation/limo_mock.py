@@ -1,6 +1,6 @@
 """Stand-in for the AgileX LIMO Pro drivers, for rehearsing ros2_main.py without the robot (ROS 2 Foxy).
 
-Publishes /scan (360 deg, 10 Hz), /odom (20 Hz) and /imu (20 Hz) for a simulated differential-drive robot in a small
+Publishes /scan (220 deg like the real lidar, 10 Hz), a depth image (5 Hz), /odom (20 Hz) and /imu (20 Hz) for a simulated differential-drive robot in a small
 two-room floor plan, and moves it from /cmd_vel. Not a physics simulator: no wheel slip; the gyro gets a bias and noise.
     source /opt/ros/foxy/setup.bash
     python3 -m evaluation.limo_mock --truth runs/mock_truth.csv     # terminal 1
@@ -16,14 +16,22 @@ import numpy as np
 WALLS = [((0, 0), (7, 0)), ((7, 0), (7, 4)), ((7, 4), (0, 4)), ((0, 4), (0, 0)),
          ((3.5, 0), (3.5, 1.6)), ((3.5, 2.5), (3.5, 4)),
          ((5.0, 2.8), (5.5, 2.8)), ((5.5, 2.8), (5.5, 3.3)), ((5.5, 3.3), (5.0, 3.3)), ((5.0, 3.3), (5.0, 2.8))]
+# A low obstacle (0.18 m tall, like a chair seat or a low box): below the lidar plane, so only the depth camera sees it.
+LOW = [((2.2, 1.6), (2.6, 1.6)), ((2.6, 1.6), (2.6, 2.0)), ((2.6, 2.0), (2.2, 2.0)), ((2.2, 2.0), (2.2, 1.6))]
+LOW_TOP = 0.18
+WALL_TOP = 1.0
+# Depth camera (stands in for the Orbbec Dabai): 160 x 100, ~67 deg wide, 0.10 m ahead of the centre, 0.15 m high,
+# tilted 10 deg down. ros2_main.py does not get these numbers; it fits the floor plane itself.
+CAM_W, CAM_H, CAM_F, CAM_X, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.10, 0.15, math.radians(10.0)
 START = (1.0, 1.0, 0.3)
 RADIUS = 0.195   # LIMO Pro half-diagonal (322 x 220 mm): any wall closer than this to the centre is a collision
-N_BEAMS = 450
+N_BEAMS = 247                     # as measured on the robot: 247 beams over -110..110 deg (rear blind)
+FOV = math.radians(220.0)
 RANGE_MAX = 12.0
 
 
 def raycast(x, y, yaw, segs):
-    a = yaw + np.linspace(-math.pi, math.pi, N_BEAMS, endpoint=False)
+    a = yaw + np.linspace(-FOV / 2, FOV / 2, N_BEAMS)
     dx, dy = np.cos(a)[:, None], np.sin(a)[:, None]
     p, q = segs[:, 0], segs[:, 1]
     ex, ey = (q - p)[:, 0][None], (q - p)[:, 1][None]
@@ -43,6 +51,31 @@ def seg_dist(x, y, segs):
     return float(np.min(np.hypot(p[:, 0] + s * d[:, 0] - x, p[:, 1] + s * d[:, 1] - y)))
 
 
+def depth_image(x, y, yaw, segs_tall, segs_low):
+    """Depth (mm, uint16) seen by the camera: floor, full-height walls and the low obstacle; 0 beyond 6 m."""
+    c, s, ct, st = math.cos(yaw), math.sin(yaw), math.cos(CAM_PITCH), math.sin(CAM_PITCH)
+    zc = np.array([ct * c, ct * s, -st])          # optical axis
+    yc = np.array([-st * c, -st * s, -ct])        # image down
+    xc = np.array([s, -c, 0.0])                   # image right
+    o = np.array([x + CAM_X * c, y + CAM_X * s, CAM_Z])
+    v, u = np.mgrid[0:CAM_H, 0:CAM_W]
+    d = (((u - CAM_W / 2) / CAM_F)[..., None] * xc + ((v - CAM_H / 2) / CAM_F)[..., None] * yc + zc).reshape(-1, 3)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(d[:, 2] < 0, -o[2] / d[:, 2], np.inf)
+        for segs, top in ((segs_tall, WALL_TOP), (segs_low, LOW_TOP)):
+            for (px, py), (qx, qy) in segs:
+                ex, ey = qx - px, qy - py
+                wx, wy = px - o[0], py - o[1]
+                den = d[:, 0] * ey - d[:, 1] * ex
+                tt = (wx * ey - wy * ex) / den
+                uu = (wx * d[:, 1] - wy * d[:, 0]) / den
+                z = o[2] + tt * d[:, 2]
+                ok = (np.abs(den) > 1e-12) & (tt > 0) & (uu >= 0) & (uu <= 1) & (z >= 0) & (z <= top)
+                t = np.where(ok & (tt < t), tt, t)
+    mm = np.where(np.isfinite(t) & (t < 6.0), t * 1000.0, 0.0)   # depth along the optical axis = t (unit z)
+    return mm.reshape(CAM_H, CAM_W).astype(np.uint16)
+
+
 def quat(yaw):
     return 0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2)
 
@@ -51,15 +84,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--truth", default=None, help="write the true path to this CSV on exit")
     ap.add_argument("--gyro-bias-deg-s", type=float, default=0.2)
+    ap.add_argument("--no-low-obstacle", action="store_true", help="leave out the low box")
+    ap.add_argument("--no-camera", action="store_true", help="do not publish the depth camera")
     args = ap.parse_args()
 
     import rclpy
     from rclpy.node import Node
-    from sensor_msgs.msg import LaserScan, Imu
+    from sensor_msgs.msg import LaserScan, Imu, Image, CameraInfo
     from nav_msgs.msg import Odometry
     from geometry_msgs.msg import Twist
 
     segs = np.array(WALLS, dtype=float)
+    low = [] if args.no_low_obstacle else LOW
+    solid = np.array(WALLS + low, dtype=float)   # what the robot can bump into
     rng = np.random.default_rng(0)
 
     class Mock(Node):
@@ -77,6 +114,9 @@ def main():
             self.p_scan = self.create_publisher(LaserScan, "/scan", 10)
             self.p_odom = self.create_publisher(Odometry, "/odom", 10)
             self.p_imu = self.create_publisher(Imu, "/imu", 10)
+            self.p_depth = self.create_publisher(Image, "/camera/depth/image_raw", 5)
+            self.p_info = self.create_publisher(CameraInfo, "/camera/depth/camera_info", 5)
+            self.p_color = self.create_publisher(Image, "/camera/color/image_raw", 5)
             self.create_subscription(Twist, "/cmd_vel", self.on_cmd, 10)
             self.create_timer(0.05, self.tick)
 
@@ -90,7 +130,7 @@ def main():
                 self.v = self.w = 0.0   # like a real base: stop when commands stop
             nyaw = self.yaw + self.w * dt
             nx, ny = self.x + self.v * dt * math.cos(nyaw), self.y + self.v * dt * math.sin(nyaw)
-            hit = seg_dist(nx, ny, segs) < RADIUS
+            hit = seg_dist(nx, ny, solid) < RADIUS
             if hit and not self.in_contact:
                 self.collisions += 1
                 self.get_logger().warn(f"COLLISION at ({nx:.2f}, {ny:.2f})")
@@ -125,11 +165,29 @@ def main():
                 r = raycast(self.x, self.y, self.yaw, segs) + rng.normal(0, 0.01, N_BEAMS)
                 s = LaserScan()
                 s.header.stamp, s.header.frame_id = stamp, "laser_frame"
-                s.angle_min, s.angle_max = -math.pi, math.pi - 2 * math.pi / N_BEAMS
-                s.angle_increment = 2 * math.pi / N_BEAMS
+                s.angle_min, s.angle_max = -FOV / 2, FOV / 2
+                s.angle_increment = FOV / (N_BEAMS - 1)
                 s.range_min, s.range_max = 0.12, RANGE_MAX
                 s.ranges = [float(v) if v < RANGE_MAX else float("inf") for v in r]
                 self.p_scan.publish(s)
+            if self.n % 4 == 0 and not args.no_camera:   # 5 Hz depth
+                dm = depth_image(self.x, self.y, self.yaw, WALLS, low)
+                im = Image()
+                im.header.stamp, im.header.frame_id = stamp, "camera_depth_optical_frame"
+                im.height, im.width, im.encoding, im.step = CAM_H, CAM_W, "16UC1", CAM_W * 2
+                im.data = dm.tobytes()
+                self.p_depth.publish(im)
+                ci = CameraInfo()
+                ci.header = im.header
+                ci.height, ci.width = CAM_H, CAM_W
+                ci.k = [CAM_F, 0.0, CAM_W / 2, 0.0, CAM_F, CAM_H / 2, 0.0, 0.0, 1.0]
+                self.p_info.publish(ci)
+                g = np.where(dm > 0, 255 - np.clip(dm / 6000.0 * 255, 0, 255), 0).astype(np.uint8)
+                col = Image()   # stand-in colour picture: grey shade by distance (no textures in this mock)
+                col.header = im.header
+                col.height, col.width, col.encoding, col.step = CAM_H, CAM_W, "rgb8", CAM_W * 3
+                col.data = np.dstack([g, g, g]).tobytes()
+                self.p_color.publish(col)
             if self.n % 100 == 0:
                 self.get_logger().info(f"true pose ({self.x:.2f}, {self.y:.2f}, {math.degrees(self.yaw):.0f} deg) "
                                        f"cmd v={self.v:.2f} w={self.w:+.2f} collisions {self.collisions}")

@@ -1466,11 +1466,29 @@ def test_returns_to_start_point_after_exploration():
     fa.on_grid(GridMapMsg(timestamp=0.0, log_odds=grid.grid_log_odds, free_cells=0, occupied_cells=0, unknown_cells=0,
                           explored_pct=0.0, room_labels=None, doorways=[], doorway_rooms=[]))
     fa.on_pose(PoseMsg(timestamp=0.0, x=1.0, y=1.0, yaw=0.0))
-    tgt = fa._finish(1.0, 1.0, 1.0, None, None, "test")
-    assert tgt is not None and abs(tgt.target_wx + 1.0) < 1e-6 and abs(tgt.target_wy + 1.0) < 1e-6, "not heading home"
+    dist, infl = fa._compute_geodesic_field(*grid.world_to_grid(1.0, 1.0))
+    tgt = fa._finish(1.0, 1.0, 1.0, dist, infl, "test")
+    assert tgt is not None and math.hypot(tgt.target_wx + 1.0, tgt.target_wy + 1.0) < fa.return_radius, "not heading home"
+    assert fa.return_mode == "direct"
     assert fa._finish(2.0, -0.9, -1.1, None, None, "test") is None and fa.returned, "did not stop at the return point"
     assert fa._finish(3.0, 1.0, 1.0, None, None, "test") is None, "must stay finished once back"
     print("PASSED")
+
+
+def test_return_retraces_breadcrumbs_when_start_is_cut_off():
+    """If the start point cannot be reached on the current map, the robot heads for the earliest reachable point of
+    its own driven path instead of standing still (LIMO: an obstacle seen since the start can close the way)."""
+    grid = _walled_room()
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.return_point = (-1.0, -1.0)
+    for x, y in ((-1.0, -1.0), (-0.5, -0.6), (0.0, -0.2), (0.5, 0.3), (1.0, 1.0)):
+        fa.on_pose(PoseMsg(timestamp=0.0, x=x, y=y, yaw=0.0))
+    gx, gy = grid.world_to_grid(-1.0, -1.0)
+    grid.grid_log_odds[gy - 14:gy + 15, gx - 14:gx + 15] = grid.l_max   # the start corner is now blocked
+    dist, infl = fa._compute_geodesic_field(*grid.world_to_grid(1.0, 1.0))
+    tgt = fa._finish(1.0, 1.0, 1.0, dist, infl, "test")
+    assert tgt is not None and fa.return_mode == "retrace"
+    assert math.hypot(tgt.target_wx - 0.0, tgt.target_wy + 0.2) < 0.3, (tgt.target_wx, tgt.target_wy)
 
 
 if __name__ == "__main__":

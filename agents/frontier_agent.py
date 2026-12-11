@@ -107,6 +107,8 @@ class FrontierAgent(BaseAgent):
         self.return_point = None        # after exploration: walk here and stop (main_agentic: start pose or profile)
         self.returned = False
         self.return_radius = 0.40       # LIMO: 0.50 (ros2_main.py)
+        self.force_return = False       # set by the caller when the mission time left is needed for the way home
+        self.return_mode = None         # "direct" or "retrace" (back along the breadcrumbs) once returning
         # Operator search route (scene profile "route"): waypoints visited in order before free exploration. Each is
         # approached through the reachable cell nearest to it (it may still be unknown); a waypoint that gets no closer
         # for ROUTE_STALL_S is skipped, so a blocked route never holds the robot.
@@ -349,6 +351,23 @@ class FrontierAgent(BaseAgent):
                 self.returned = True
                 return None
             gx, gy = self.grid.world_to_grid(wx, wy)
+            # Aim at a reachable cell next to the return point; if none is reachable (an obstacle seen since the start,
+            # a closed gap), walk back along the robot's own breadcrumbs: the earliest one that is reachable now. Each
+            # step back makes earlier breadcrumbs reachable, so the robot retraces its route to the start.
+            d_home, cell = self._query_geodesic_dist(dist_map, gx, gy, search_radius=int(round(self.return_radius
+                                                                                              / self.grid.res)))
+            if np.isfinite(d_home):
+                gx, gy = cell
+                self.return_mode = "direct"
+            else:
+                for bx, by in self.visited_positions:
+                    bgx, bgy = self.grid.world_to_grid(bx, by)
+                    d_b, b_cell = self._query_geodesic_dist(dist_map, bgx, bgy, search_radius=4)
+                    if np.isfinite(d_b) and math.hypot(bx - rx, by - ry) > 0.5:
+                        gx, gy = b_cell
+                        wx, wy = self.grid.grid_to_world(gx, gy)
+                        break
+                self.return_mode = "retrace"
             msg = FrontierTargetMsg(timestamp=current_time, target_gx=gx, target_gy=gy, target_wx=wx, target_wy=wy,
                                     room_id=-1, area=0, is_doorway=False)
             self.bus.publish("frontier/target", msg)
@@ -430,6 +449,9 @@ class FrontierAgent(BaseAgent):
         clear_of_unknown = cv2.distanceTransform(known, cv2.DIST_L2, 3) * self.grid.res >= STANDOFF_M
         view_map = np.where(clear_of_unknown, dist_map, np.inf).astype(np.float32)
         standoff_cells = int(math.ceil(STANDOFF_M / self.grid.res))
+        if self.force_return and self.return_point is not None:
+            return self._finish(current_time, rx, ry, dist_map, inflated_mask,
+                                "Exploration time used up (time kept back for the way home).")
         if self.strategy == "nearest":
             return self._nearest_frontier(current_time, rx, ry, dist_map, inflated_mask)
         if self.route_i < len(self.route):

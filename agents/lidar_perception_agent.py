@@ -16,6 +16,7 @@ class LidarPerceptionAgent(BaseAgent):
         self.yaw_offset = yaw_offset
         self._seen_seq = 0
         self.last_n = 0
+        self.extra_obstacles = None   # callable -> (N, 2) robot-frame obstacles from the depth camera (ros2_main)
 
     def initialize(self) -> bool:
         self.is_running = True
@@ -32,7 +33,12 @@ class LidarPerceptionAgent(BaseAgent):
         pts = pts[::step]
         self.last_n = len(pts)
         base_3d = np.column_stack([pts, np.full(len(pts), LIDAR_Z)])
-        self.bus.publish("sensor/scan", ScanMsg(timestamp=timestamp, points_2d=pts, obstacle_2d=pts,
+        obstacles = pts
+        if self.extra_obstacles is not None:
+            extra = self.extra_obstacles()
+            if extra is not None and len(extra):
+                obstacles = np.vstack([pts, extra])   # avoidance sees camera obstacles; SLAM matches lidar only
+        self.bus.publish("sensor/scan", ScanMsg(timestamp=timestamp, points_2d=pts, obstacle_2d=obstacles,
                                                 base_points_3d=base_3d, world_points_3d=base_3d))
 
     def step(self, current_time: float) -> None:

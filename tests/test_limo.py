@@ -119,3 +119,51 @@ def test_camera_image_decoding_for_the_live_view():
     depth = np.full((2, 3), 2000, np.uint16).tobytes()
     assert image_to_bgr(SimpleNamespace(height=2, width=3, step=6, encoding="16UC1", data=depth))[0, 0, 0] == 127
     assert image_to_bgr(SimpleNamespace(height=1, width=1, step=1, encoding="yuv422", data=b"\0")) is None
+
+
+def _synthetic_depth(h=0.15, pitch_deg=10.0, box_x=1.0, box_half_w=0.2, box_top=0.2, w=160, hgt=120, f=120.0):
+    """Depth image (m) of a flat floor and the front face of a low box, from a camera at (0.1, 0, h) tilted down."""
+    th = math.radians(pitch_deg)
+    zc = np.array([math.cos(th), 0, -math.sin(th)])
+    yc = np.array([-math.sin(th), 0, -math.cos(th)])
+    xc = np.array([0.0, -1.0, 0.0])
+    o = np.array([0.1, 0.0, h])
+    v, u = np.mgrid[0:hgt, 0:w]
+    rx, ry = (u - w / 2) / f, (v - hgt / 2) / f
+    d = rx[..., None] * xc + ry[..., None] * yc + zc
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_floor = np.where(d[..., 2] < 0, -o[2] / d[..., 2], np.inf)
+        t_box = (box_x - o[0]) / d[..., 0]
+        hit = o + t_box[..., None] * d
+        on_box = (t_box > 0) & (np.abs(hit[..., 1]) < box_half_w) & (hit[..., 2] >= 0) & (hit[..., 2] <= box_top)
+    t = np.where(on_box & (t_box < t_floor), t_box, t_floor)
+    return np.where(np.isfinite(t), t, 0.0).astype(np.float32), [f, 0, w / 2, 0, f, hgt / 2, 0, 0, 1]
+
+
+def test_depth_camera_finds_floor_and_a_low_box_the_lidar_misses():
+    from core.depth import DepthObstacles
+    depth, k = _synthetic_depth()
+    cam = DepthObstacles(cam_x=0.1, height_m=0.20, pitch_deg=4.0, stride=2)   # deliberately wrong starting guess
+    cam.set_intrinsics(k)
+    fit = cam.fit_floor(depth)
+    assert fit is not None and abs(fit["height_m"] - 0.15) < 0.01 and abs(fit["pitch_deg"] - 10.0) < 1.0
+    obs, floor = cam.split(depth)
+    assert len(obs) > 50 and len(floor) > 500
+    assert np.all(np.abs(obs[:, 0] - 1.0) < 0.06) and np.all(np.abs(obs[:, 1]) < 0.22)
+
+
+def test_camera_layer_survives_lidar_and_is_cleared_by_camera_floor():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid as OccupancyGrid
+    g = OccupancyGrid(-2, 2, -2, 2, 0.05)
+    layer = CameraLayer(g.grid_log_odds.shape)
+    box = np.array([[1.0, 0.0], [1.0, 0.12]])
+    layer.update(g, box, np.zeros((0, 2)))
+    layer.update(g, box, np.zeros((0, 2)))
+    g.grid_log_odds[:] = g.l_min                     # lidar rays passing over the box marked it free
+    assert layer.apply(g) == 2
+    gx, gy = g.world_to_grid(1.0, 0.0)
+    assert g.grid_log_odds[gy, gx] >= g.thresh_occ
+    for _ in range(4):                               # box removed: camera now sees floor there
+        layer.update(g, np.zeros((0, 2)), box)
+    assert layer.apply(g) == 0

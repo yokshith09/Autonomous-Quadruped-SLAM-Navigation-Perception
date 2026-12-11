@@ -1,7 +1,7 @@
 """AgileX LIMO Pro over ROS 2 Foxy: the robot interface LocomotionAgent uses (same methods as core.robot.LizardRobot).
 
 Sensors come from the robot's own drivers (`ros2 launch limo_bringup limo_start.launch.py`): /scan (YDLIDAR T-mini Pro,
-360 deg), /odom (wheel odometry), /imu (HI226). Motion goes out on /cmd_vel. Nothing here reads a simulator.
+220 deg field of view measured on the robot), /odom (wheel odometry), /imu (HI226). Motion goes out on /cmd_vel. Nothing here reads a simulator.
 The maths is plain Python/NumPy so it can be tested without ROS; rclpy is imported only in make_io().
 """
 import math
@@ -77,6 +77,7 @@ class LimoRobot:
         self._prev_odom = None
         self._pts, self._pts_seq = None, -1
         self.safety_stops = 0   # control steps on which forward motion was refused (obstacle at the bumper)
+        self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles, also checked by the bumper stop
 
     def scan_points(self):
         s = getattr(self.io, "scan", None)
@@ -99,7 +100,8 @@ class LimoRobot:
     def _send(self, v):
         w = self._w if self._steered else 0.0
         self._steered = False
-        if v > 0.0 and blocked_ahead(self.scan_points()):
+        extra = self.extra_points() if self.extra_points is not None else None
+        if v > 0.0 and (blocked_ahead(self.scan_points()) or blocked_ahead(extra)):
             v = 0.0   # hard stop; the locomotion watchdog sees no progress and turns away
             self.safety_stops += 1
         self.io.cmd_vel(max(-MAX_V, min(MAX_V, v)), w)

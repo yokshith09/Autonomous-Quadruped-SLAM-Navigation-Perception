@@ -1,0 +1,139 @@
+     0.25 [FRONTIER] Initialized in Room 1 -> Starting Intra-Room Sweep
+     0.26 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (1.12, 1.78) [Room 1] | GeoDist: 2.25m
+     0.28 [PLANNER] A* Path computed: 17 safe waypoints -> Target (1.12, 1.78)
+     1.25 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.62, 0.28) [Room 1] | GeoDist: 3.70m
+     1.27 [PLANNER] A* Path computed: 19 safe waypoints -> Target (3.62, 0.28)
+     3.04 [MAPPING] Grid: 6,097 free (6.2% explored) | 1 Rooms segmented | 0 Doorways
+     3.25 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 8 key events
+     6.05 [MAPPING] Grid: 6,301 free (6.4% explored) | 1 Rooms segmented | 0 Doorways
+     6.76 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 8 key events
+     9.15 [MAPPING] Grid: 6,445 free (6.5% explored) | 1 Rooms segmented | 0 Doorways
+    10.25 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 12 key events
+    12.16 [MAPPING] Grid: 6,668 free (6.8% explored) | 1 Rooms segmented | 0 Doorways
+    13.29 [LOCOMOTION] Watchdog detected obstacle stall at (1.18, 0.09) -> Executing turn-away recovery
+    13.29 [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.
+    13.29 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 14 key events
+    13.77 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.73, 0.53) [Room 1] | GeoDist: 2.85m
+    13.80 [PLANNER] A* Path computed: 18 safe waypoints -> Target (3.73, 0.53)
+    15.23 [MAPPING] Grid: 6,552 free (6.8% explored) | 1 Rooms segmented | 0 Doorways
+    16.26 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 14 key events
+    17.26 [LOCOMOTION] Watchdog detected obstacle stall at (1.18, 0.09) -> Executing turn-away recovery
+    17.26 [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.
+    17.79 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.68, 0.18) [Room 1] | GeoDist: 2.78m
+    17.83 [PLANNER] A* Path computed: 20 safe waypoints -> Target (3.68, 0.18)
+    18.25 [MAPPING] Grid: 6,554 free (6.8% explored) | 1 Rooms segmented | 0 Doorways
+    19.29 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 15 key events
+    21.25 [MAPPING] Grid: 6,779 free (7.1% explored) | 1 Rooms segmented | 0 Doorways
+    21.45 [LOCOMOTION] Watchdog detected obstacle stall at (1.19, 0.09) -> Executing turn-away recovery
+    21.45 [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.
+    21.80 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (3.73, 0.53) [Room 1] | GeoDist: 3.23m
+    21.83 [PLANNER] A* Path computed: 22 safe waypoints -> Target (3.73, 0.53)
+    22.29 [SUPERVISOR] Knowledge Graph: 1 rooms | Episodic Timeline: 18 key events
+    24.25 [MAPPING] Grid: 6,849 free (7.2% explored) | 2 Rooms segmented | 1 Doorways
+    25.84 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 19 key events
+    27.26 [MAPPING] Grid: 7,198 free (7.6% explored) | 2 Rooms segmented | 1 Doorways
+    28.80 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 22 key events
+    30.06 [SLAM (CLOSED_LOOP_SLAM)] Pose (1.70, -0.24, 26.4°) | Keyframes: 17 | ICP Residual: 0.030m
+    30.07 [LOCOMOTION] State: [WALK] | Speed: 0.75 | Remaining Waypoints: 10
+    30.26 [MAPPING] Grid: 7,200 free (7.6% explored) | 2 Rooms segmented | 1 Doorways
+    32.30 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 22 key events
+    33.26 [MAPPING] Grid: 8,190 free (8.6% explored) | 2 Rooms segmented | 1 Doorways
+    35.34 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 23 key events
+    36.27 [MAPPING] Grid: 9,922 free (10.4% explored) | 2 Rooms segmented | 2 Doorways
+    38.81 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 29 key events
+    39.36 [MAPPING] Grid: 9,961 free (10.5% explored) | 2 Rooms segmented | 3 Doorways
+    39.81 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (5.53, 0.03) [Room 1] | GeoDist: 2.40m
+    39.83 [PLANNER] A* Path computed: 11 safe waypoints -> Target (5.53, 0.03)
+    41.83 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 29 key events
+    42.36 [MAPPING] Grid: 10,037 free (10.6% explored) | 2 Rooms segmented | 3 Doorways
+    45.33 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 30 key events
+    45.46 [MAPPING] Grid: 10,033 free (10.6% explored) | 2 Rooms segmented | 3 Doorways
+    48.34 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 31 key events
+    48.53 [MAPPING] Grid: 10,395 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    49.33 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (5.38, 0.53) [Room 1] | GeoDist: 0.69m
+    49.33 [PLANNER] A* Path computed: 4 safe waypoints -> Target (5.38, 0.53)
+    51.63 [MAPPING] Grid: 10,380 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    51.83 [FRONTIER] [INTRA_ROOM_SWEEP] Target: (2.73, -0.88) [Room 1] | GeoDist: 2.96m
+    51.85 [PLANNER] A* Path computed: 14 safe waypoints -> Target (2.73, -0.88)
+    51.85 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 31 key events
+    52.83 [FRONTIER] 2 frontier(s) left, none reachable. MISSION_COMPLETE -> patrolling stale areas.
+    52.94 [PLANNER] A* Path computed: 31 safe waypoints -> Target (0.00, 0.00)
+    53.40 [FRONTIER] * Room 1 100% EXPLORED! Marked closed.
+    53.40 [FRONTIER] [INTER_ROOM_TRANSIT] Penetrating Doorway -> (2.08, 0.22)
+    53.42 [PLANNER] A* Path computed: 20 safe waypoints -> Target (2.08, 0.22)
+    54.66 [MAPPING] Grid: 10,380 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    54.90 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    57.77 [MAPPING] Grid: 10,369 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    57.91 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    60.06 [SLAM (CLOSED_LOOP_SLAM)] Pose (4.31, 0.01, 178.9°) | Keyframes: 34 | ICP Residual: 0.018m
+    60.07 [LOCOMOTION] State: [WALK] | Speed: 0.75 | Remaining Waypoints: 9
+    60.87 [MAPPING] Grid: 10,370 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    61.40 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    63.89 [MAPPING] Grid: 10,369 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    64.40 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    66.93 [MAPPING] Grid: 10,348 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    67.43 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 32 key events
+    69.93 [MAPPING] Grid: 10,326 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    69.93 [FRONTIER] Successfully transited through doorway to (2.08, 0.22)
+    69.93 [FRONTIER] >>> ENTERED NEW ROOM 2 <<< Commencing INTRA_ROOM_SWEEP!
+    69.93 [FRONTIER] 2 frontier(s) left, none reachable. MISSION_COMPLETE -> patrolling stale areas.
+    69.96 [PLANNER] A* Path computed: 13 safe waypoints -> Target (0.00, 0.00)
+    70.93 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    72.94 [MAPPING] Grid: 10,324 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    73.94 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 33 key events
+    76.03 [MAPPING] Grid: 10,305 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    76.93 [FRONTIER] * Room 2 100% EXPLORED! Marked closed.
+    76.93 [FRONTIER] [INTER_ROOM_TRANSIT] Penetrating Doorway -> (2.62, -1.17)
+    76.97 [PLANNER] A* Path computed: 17 safe waypoints -> Target (2.62, -1.17)
+    77.45 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 34 key events
+    79.04 [MAPPING] Grid: 10,259 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    80.99 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 35 key events
+    82.07 [MAPPING] Grid: 10,239 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    83.97 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 35 key events
+    85.16 [MAPPING] Grid: 10,220 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    87.47 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 35 key events
+    88.16 [MAPPING] Grid: 10,113 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    90.09 [LOCOMOTION] State: [WALK] | Speed: 0.75 | Remaining Waypoints: 5
+    90.16 [SLAM (CLOSED_LOOP_SLAM)] Pose (2.87, -0.04, -80.4°) | Keyframes: 52 | ICP Residual: 0.021m
+    90.96 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+    91.26 [MAPPING] Grid: 10,069 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    93.96 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+    94.26 [MAPPING] Grid: 10,058 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    94.46 [FRONTIER] Successfully transited through doorway to (2.62, -1.17)
+    94.46 [FRONTIER] No candidate left. MISSION_COMPLETE -> patrolling stale areas.
+    94.51 [PLANNER] A* Path computed: 18 safe waypoints -> Target (0.00, 0.00)
+    95.47 [FRONTIER] [GLOBAL_EXPLORATION] Target: (4.93, -2.02) [Room 1] | GeoDist: 2.68m
+    95.49 [PLANNER] A* Path computed: 14 safe waypoints -> Target (4.93, -2.02)
+    96.47 [FRONTIER] No candidate left. MISSION_COMPLETE -> patrolling stale areas.
+    96.52 [PLANNER] A* Path computed: 22 safe waypoints -> Target (0.00, 0.00)
+    96.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+    97.34 [MAPPING] Grid: 10,044 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+    98.98 [FRONTIER] [GLOBAL_EXPLORATION] Target: (2.53, 1.22) [Room 2] | GeoDist: 2.51m
+    99.01 [PLANNER] A* Path computed: 15 safe waypoints -> Target (2.53, 1.22)
+    99.99 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 36 key events
+   100.34 [MAPPING] Grid: 9,985 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   103.36 [MAPPING] Grid: 9,948 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   103.48 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 39 key events
+   106.44 [MAPPING] Grid: 9,944 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   106.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 39 key events
+   107.99 [FRONTIER] 2 frontier(s) left, none reachable. MISSION_COMPLETE -> patrolling stale areas.
+   108.02 [PLANNER] A* Path computed: 13 safe waypoints -> Target (0.00, 0.00)
+   109.54 [MAPPING] Grid: 9,936 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   109.99 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 39 key events
+   112.54 [MAPPING] Grid: 9,929 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   113.48 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 39 key events
+   115.14 [LOCOMOTION] Watchdog detected obstacle stall at (1.82, 0.56) -> Executing turn-away recovery
+   115.51 [PLANNER] A* Path computed: 17 safe waypoints -> Target (0.00, 0.00)
+   115.64 [MAPPING] Grid: 9,927 free (11.0% explored) | 2 Rooms segmented | 3 Doorways
+   116.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 40 key events
+   118.74 [MAPPING] Grid: 9,857 free (11.0% explored) | 2 Rooms segmented | 2 Doorways
+   120.15 [LOCOMOTION] State: [TURN] | Speed: 0.00 | Remaining Waypoints: 8
+   120.24 [SLAM (CLOSED_LOOP_SLAM)] Pose (1.66, 0.88, 145.0°) | Keyframes: 72 | ICP Residual: 0.009m
+   120.48 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 41 key events
+   121.74 [MAPPING] Grid: 9,857 free (11.0% explored) | 2 Rooms segmented | 2 Doorways
+   123.99 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 41 key events
+   124.84 [MAPPING] Grid: 9,857 free (11.0% explored) | 2 Rooms segmented | 2 Doorways
+   126.98 [SUPERVISOR] Knowledge Graph: 2 rooms | Episodic Timeline: 41 key events
+   127.94 [MAPPING] Grid: 9,857 free (11.0% explored) | 2 Rooms segmented | 2 Doorways
+   128.48 [FRONTIER] Back at the return point (0.00, 0.00): mission finished.
+   128.48 [FRONTIER] State: [MISSION_COMPLETE] | Active: Room 2 | Explored Rooms: [1, 2]
