@@ -192,7 +192,7 @@ class LocomotionAgent(BaseAgent):
             d_fwd, d_lat, dyaw_gyro = 0.0, 0.0, 0.0
             if self.robot is not None:
                 try:
-                    orient = self.robot.sim.getObjectOrientation(self.robot.base, self.robot.sim.handle_world)
+                    orient = self.robot.orientation()
                     self.robot.steer_heading(orient, r_yaw, self.recovery_heading)
                     self.robot.stop_motors()
                     d_fwd, dyaw_gyro = self.robot.get_odometry_imu_delta(dt_step, 0.0)
@@ -335,7 +335,7 @@ class LocomotionAgent(BaseAgent):
                 d_fwd, d_lat, dyaw_gyro = gait_body_speed(self.speed) * dt_step, 0.0, 0.0
                 if self.robot is not None:
                     try:
-                        orient = self.robot.sim.getObjectOrientation(self.robot.base, self.robot.sim.handle_world)
+                        orient = self.robot.orientation()
                         self.robot.steer_heading(orient, r_yaw, steer_target)
                         if self.speed == 0.0:
                             self.robot.stop_motors()  # a zero-speed gait still creeps sideways unmeasured

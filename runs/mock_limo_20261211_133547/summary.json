@@ -1,0 +1,35 @@
+{
+ "run_id": "limo_20261211_133547",
+ "end_reason": "exploration complete, back at the start point",
+ "duration_s": 71.1,
+ "steps": 1371,
+ "loop_ms_p50": 3.6,
+ "loop_ms_p95": 32.3,
+ "loop_overruns": 21,
+ "stale_sensor_steps": 0,
+ "agent_errors": {},
+ "agent_error_counts": {
+  "PerceptionAgent": 0,
+  "SLAMAgent": 0,
+  "MappingAgent": 0,
+  "FrontierAgent": 0,
+  "PlanningAgent": 0,
+  "LocomotionAgent": 0,
+  "SupervisorAgent": 0
+ },
+ "final_estimate": [
+  0.379,
+  0.076,
+  -3.027
+ ],
+ "final_odometry": [
+  0.333,
+  -0.085,
+  -2.99
+ ],
+ "returned_to_start": true,
+ "distance_from_start_estimate_m": 0.386,
+ "explored_pct": 11.0,
+ "loop_closures": 8,
+ "safety_stops": 0
+}

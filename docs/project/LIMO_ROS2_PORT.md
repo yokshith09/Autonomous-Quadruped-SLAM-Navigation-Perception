@@ -1,8 +1,8 @@
 # Porting the system to the AgileX LIMO Pro (ROS 2 Foxy)
 
 Branch: `limo-ros2` (created 2026-12-11 from `improve/exploration` at `6a0f15e`). All robot work happens here; the
-simulation work on `improve/exploration` and `main` stays untouched. Status: **plan, verified facts only; no robot code
-written yet.**
+simulation work on `improve/exploration` and `main` stays untouched. Status (2026-12-11): **implemented and rehearsed
+against a mock LIMO over real ROS 2 Foxy; not yet run on the robot.** Steps to run it: `LIMO_RUNBOOK.md`.
 
 ## 1. The target robot (verified)
 
@@ -105,3 +105,33 @@ test area, a real-world reference for accuracy, and a choice of sensor (lidar, d
 | L9 | Optional: perception option B (Dabai depth), compare with A on the same bag | L5 |
 | L10 | Fix the pure-Python fallbacks for NumPy 1.24 so the two equivalence tests pass on 3.8 | — |
 | L11 | Measure loop time on the Orin Nano (T13) | L6 |
+
+## 7. Implementation status (2026-12-11)
+
+| Part | File | State |
+|---|---|---|
+| ROS 2 interface (`/scan`, `/odom`, `/imu` in, `/cmd_vel` out) | `core/limo.py` (`make_io`, `LimoRobot`) | Done. Drop-in for `LizardRobot`; speed cap 0.20 m/s (`--max-speed`), turn cap 0.8 rad/s; forward motion refused when anything is within 12 cm of the front bumper |
+| Lidar perception (option A) | `agents/lidar_perception_agent.py` | Done. Same `ScanMsg` as the camera agent; SLAM and mapping step only on a new scan |
+| Entry point | `ros2_main.py` | Done. `--check`, `--no-drive`, autonomous mode; 20 Hz loop; stops on stale sensors (0.5 s), Ctrl+C or any exit; every agent step contained; results in `runs/limo_<time>/` with commit + uncommitted diff |
+| Robot profile | `config/scenes/limo.json` | Starting values: clearance 0.30 m, **Manhattan prior off** (it pulled heading 17 deg wrong when walls were not aligned with the start heading), gyro stand-still 10 s, map +-8 m |
+| Locomotion | `agents/locomotion_agent.py` | One change: orientation through `robot.orientation()` (simulator path unchanged) |
+| Mapping | `agents/mapping_agent.py` | `ray_sample_rate` attribute (24 as before; 1 for the lidar) |
+| Python 3.8 / NumPy 1.24 | `core/grid.py`, `agents/frontier_agent.py` | Python fallbacks use float32 steps, so they match the compiled kernels on NumPy 1.x (L10 done) |
+| Rehearsal tool | `evaluation/limo_mock.py` | Mock LIMO for ROS 2 Foxy: 7 x 4 m two-room floor, 360 deg scan, odometry, IMU with gyro bias, collision check with the LIMO's 0.195 m half-diagonal |
+| Install list | `requirements-foxy.txt` | numpy 1.24.4, numba 0.58.1, scipy 1.10.1, opencv-python-headless 4.10.0.84 (all have Python 3.8 ARM64 wheels) |
+
+**Verification (2026-12-11):**
+- Tests: 99 passed on Python 3.12 and 3.8 (NumPy 1.24.4, Numba 0.58.1, SciPy 1.10.1).
+- ROS 2 rehearsal in the PC's `Ubuntu-20.04-ROS2-Foxy` WSL (real `rclpy`, mock robot): `--check` reads all three topics.
+  Three autonomous missions on the final code: all explored both rooms through the doorway and returned to the start
+  (stopping 0.29-0.34 m from it, the 0.40 m return radius); **0 collisions, 0 agent errors**; position error against
+  the mock's true path 3.2 / 3.9 / 6.8 cm RMSE (max 16.8 cm); loop p50 about 4 ms, p95 about 32 ms. Cutting the sensor
+  feed mid-run stopped the robot and paused the agents. Runs kept as `runs/mock_limo_*` (with `mock_truth.csv`).
+- Found and fixed during rehearsal: heading pulled 17 deg by the Manhattan prior (map sealed the doorway, return path
+  unreachable, robot idle for 95 s); the robot grazed a box corner with the quadruped's 0.20 m clearance.
+
+**Not verified yet (needs the robot):** real topic names and rates, lidar direction and mounting offset, self-hits,
+real wheel slip and IMU bias, Orin Nano loop time, behaviour near low obstacles. The mock has no physics (no slip).
+
+**Known limits of this version:** lidar only (Dabai depth not used yet, L9); obstacles below the lidar plane are not
+seen; if the way back to the start becomes unreachable the robot waits in place (no fallback goal) until `--max-time`.

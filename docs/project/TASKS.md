@@ -48,7 +48,7 @@ starting long runs.
 | T29 | Restore `runs/20261113_213216/truth_eval.json` | Open | Working copy was overwritten with a scene 2 re-score of this scene 1 run (scene truth `scene_truth_searchrescuescene.json`, 0 objects); left uncommitted on 2026-12-11. `git checkout -- runs/20261113_213216/truth_eval.json` restores it |
 | T30 | Keep large replay files out of git | Done 2026-12-11 | `runs/*/rescaled.npz`, `runs/*/trunc.npz` (87-264 MB, over GitHub's 100 MB limit) added to `.gitignore` |
 
-Robot port (branch `limo-ros2` only): tasks L1-L11 in `LIMO_ROS2_PORT.md`.
+Robot port (branch `limo-ros2` only): tasks L1-L11 in `LIMO_ROS2_PORT.md`. Done 2026-12-11: L3-L7 (adapter, safety, lidar perception, locomotion, profile) and L10, rehearsed on a mock robot. Next: L1-L2 on the real robot (`LIMO_RUNBOOK.md` steps 1-5), then L6 live, L8, L9, L11.
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 

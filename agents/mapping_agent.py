@@ -22,6 +22,9 @@ class MappingAgent(BaseAgent):
         self.doorways: List[Tuple[float, float]] = []
         self.doorway_rooms: List[Tuple[int, int]] = []
         self.segmentation_interval = 20  # Re-segment rooms periodically
+        # Ray-cast every Nth scan point. 24 suits the depth camera (thousands of points per frame); a 2D lidar sends a
+        # few hundred, so ros2_main sets 1.
+        self.ray_sample_rate = 24
         self.step_counter = 0
 
         # Persistent Room & Semantic Entity Identity Tracking
@@ -247,7 +250,7 @@ class MappingAgent(BaseAgent):
                 pts_w = np.column_stack([wx, wy, wz])
                 
                 # Update Bayesian Occupancy Grid via Bresenham raycasting
-                self.grid.update_from_depth_points(pts_w, (rx, ry))
+                self.grid.update_from_depth_points(pts_w, (rx, ry), sample_rate=self.ray_sample_rate)
                 for gx, gy in self.contact_cells:  # camera rays pass over these obstacles; keep them
                     self.grid.grid_log_odds[gy, gx] = self.grid.l_max
 

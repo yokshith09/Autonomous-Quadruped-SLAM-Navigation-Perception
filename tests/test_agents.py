@@ -356,6 +356,9 @@ class _FakeRobot:
     def __init__(self):
         self.blocked = False
 
+    def orientation(self):
+        return self.sim.getObjectOrientation(self.base, self.sim.handle_world)
+
     def steer_heading(self, *a, **k):
         return 0.0
 

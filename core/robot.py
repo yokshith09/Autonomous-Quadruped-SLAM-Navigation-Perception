@@ -126,6 +126,10 @@ class LizardRobot:
         heading = norm_angle(o[2] + math.pi)
         return p[0], p[1], heading, o
 
+    def orientation(self):
+        """Body orientation from the simulator (steer_heading sets yaw relative to it)."""
+        return self.sim.getObjectOrientation(self.base, self.sim.handle_world)
+
     def steer_heading(self, orient, current_heading, desired_heading, step_count=0):
         err = norm_angle(desired_heading - current_heading)
         if abs(err) < 0.03:

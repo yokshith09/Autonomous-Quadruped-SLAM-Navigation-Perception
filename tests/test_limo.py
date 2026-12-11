@@ -1,0 +1,108 @@
+"""LIMO Pro adapter (core/limo.py, agents/lidar_perception_agent.py): the maths, without ROS."""
+import math
+import os
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from agents.bus import MessageBus  # noqa: E402
+from agents.lidar_perception_agent import LidarPerceptionAgent  # noqa: E402
+from core import limo  # noqa: E402
+
+
+class FakeIO:
+    def __init__(self):
+        self.odom_pose, self.imu_quat, self.sent, self.gyro = None, None, [], 0.0
+        self.scan, self.scan_seq = None, 0
+
+    def cmd_vel(self, v, w):
+        self.sent.append((v, w))
+
+    def take_gyro_dyaw(self):
+        d, self.gyro = self.gyro, 0.0
+        return d
+
+
+def test_scan_points_front_is_plus_x_and_bad_beams_dropped():
+    ranges = [1.0, float("inf"), 0.05, 2.0, float("nan")]   # beams at 0, 90, 180, 270, 360 deg
+    pts = limo.scan_to_points(ranges, 0.0, math.pi / 2, 0.1, 10.0)
+    assert pts.shape == (2, 2)
+    assert np.allclose(pts[0], [1.0, 0.0]) and np.allclose(pts[1], [0.0, -2.0], atol=1e-9)
+
+
+def test_odom_delta_is_in_the_previous_body_frame():
+    fwd, lat = limo.odom_delta((1.0, 1.0, math.pi / 2), (1.0, 1.5, math.pi / 2))
+    assert abs(fwd - 0.5) < 1e-9 and abs(lat) < 1e-9
+
+
+def test_one_cmd_vel_per_step_with_the_steered_turn_rate():
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    r.steer_heading(None, 0.0, 0.5)
+    r.apply_gait(0.0, 0.75)
+    r.stop_motors()                      # next step without steering: no turn
+    (v1, w1), (v2, w2) = io.sent
+    assert abs(v1 - min(limo.V_PER_CMD * 0.75, limo.MAX_V)) < 1e-9 and 0 < w1 <= limo.MAX_W
+    assert v2 == 0.0 and w2 == 0.0
+
+
+def test_speed_and_turn_are_capped():
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    r.steer_heading(None, 0.0, 3.0)
+    r.apply_gait(0.0, 10.0)
+    v, w = io.sent[0]
+    assert v == limo.MAX_V and w == limo.MAX_W
+
+
+def test_odometry_and_gyro_deltas_from_the_topics():
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    io.odom_pose = (0.0, 0.0, 0.0)
+    assert r.get_odometry_imu_delta(0.05, 0.0) == (0.0, 0.0)
+    io.odom_pose, io.gyro = (0.10, 0.02, 0.0), 0.01
+    fwd, dyaw = r.get_odometry_imu_delta(0.05, 0.0)
+    assert abs(fwd - 0.10) < 1e-9 and abs(r.last_odom_lateral - 0.02) < 1e-9 and dyaw == 0.01
+
+
+def test_upright_from_imu_and_no_hip_load():
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    assert r.body_up() == 1.0 and r.leg_load() == 0.0
+    io.imu_quat = (math.sin(math.pi / 4), 0.0, 0.0, math.cos(math.pi / 4))   # rolled 90 deg
+    assert abs(r.body_up()) < 1e-9
+
+
+def test_lidar_agent_publishes_one_scan_msg_per_new_scan():
+    bus, io = MessageBus(), FakeIO()
+    got = []
+    bus.subscribe("sensor/scan", got.append)
+    agent = LidarPerceptionAgent(bus, io)
+    agent.initialize()
+    n = 360
+    io.scan = SimpleNamespace(ranges=[2.0] * n, angle_min=-math.pi, angle_increment=2 * math.pi / n,
+                              range_min=0.1, range_max=12.0)
+    io.scan_seq = 1
+    agent.step(0.0)
+    agent.step(0.05)                     # same scan: nothing new
+    assert len(got) == 1
+    m = got[0]
+    assert m.points_2d.shape == (n, 2) and np.allclose(np.hypot(*m.points_2d.T), 2.0)
+    assert np.all(m.base_points_3d[:, 2] == limo.LIDAR_Z) and 0.04 <= limo.LIDAR_Z <= 0.20
+
+
+def test_forward_motion_refused_with_an_obstacle_at_the_bumper():
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    io.scan = SimpleNamespace(ranges=[0.25, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
+                              range_min=0.05, range_max=10.0)   # 0.25 m straight ahead
+    io.scan_seq = 1
+    r.apply_gait(0.0, 0.75)
+    io.scan = SimpleNamespace(ranges=[3.0, 0.25, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
+                              range_min=0.05, range_max=10.0)   # 0.25 m to the left: not in the way
+    io.scan_seq = 2
+    r.apply_gait(0.0, 0.75)
+    assert io.sent[0][0] == 0.0 and io.sent[1][0] > 0.0 and r.safety_stops == 1

@@ -363,3 +363,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   dependencies have 3.8 ARM64 wheels; 89/91 tests pass on 3.8 (2 Python-fallback equivalence tests fail; compiled
   kernels identical to 3.12). PC WSL Foxy: rclpy OK, missing pip/scipy/OpenCV/Numba/cv_bridge.
 - No robot code yet.
+## 2026-12-11 - limo-ros2: robot adapter implemented and rehearsed
+- New: `core/limo.py`, `agents/lidar_perception_agent.py`, `ros2_main.py`, `config/scenes/limo.json`,
+  `evaluation/limo_mock.py`, `tests/test_limo.py`, `docs/project/LIMO_RUNBOOK.md`. Small shared changes:
+  `robot.orientation()` in locomotion, `ray_sample_rate` in mapping, float32 Python fallbacks (grid, wavefront).
+- Tests 99 passed on Python 3.12 and 3.8. Three mock missions over real ROS 2 Foxy (WSL): returned to start, 0
+  collisions, 0 agent errors, ATE 3.2 / 3.9 / 6.8 cm. Fixed during rehearsal: Manhattan prior off for the LIMO (17 deg
+  heading error), clearance 0.30 m and a front-bumper stop (box-corner graze). Simulator runs were not repeated; the
+  shared changes keep the simulator path identical (all simulator tests pass).
+- Ready for the robot: next is LIMO_RUNBOOK.md steps 1-5 on the real LIMO.

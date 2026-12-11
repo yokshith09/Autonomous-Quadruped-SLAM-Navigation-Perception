@@ -1,0 +1,33 @@
+{
+ "run_id": "limo_20261211_133547",
+ "commit": "fd93f92",
+ "uncommitted_changes": false,
+ "args": {
+  "max_time": 180.0,
+  "max_speed": 0.2,
+  "no_drive": false,
+  "check": false,
+  "profile": "/mnt/e/project_phase1/Agentic_pipeline/config/scenes/limo.json",
+  "lidar_yaw_offset_deg": 0.0,
+  "self_mask_m": 0.1,
+  "scan_topic": "/scan",
+  "odom_topic": "/odom",
+  "imu_topic": "/imu",
+  "cmd_topic": "/cmd_vel",
+  "rate": 20.0
+ },
+ "profile": {
+  "name": "limo",
+  "note": "AgileX LIMO Pro, indoors, 360 deg lidar. Starting values, not tuned on the robot yet (see docs/project/LIMO_ROS2_PORT.md). map_half_m: the map window around the start pose; increase for larger areas.",
+  "map_half_m": 8.0,
+  "gyro_calibration_s": 10.0,
+  "manhattan_gain": 0.0,
+  "narrow_gaps": false,
+  "clearance_m": 0.3,
+  "room_sweep": true,
+  "submap_keyframes": 8,
+  "return_home": true
+ },
+ "max_v": 0.2,
+ "max_w": 0.8
+}

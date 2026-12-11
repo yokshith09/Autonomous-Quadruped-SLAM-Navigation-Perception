@@ -138,7 +138,9 @@ class BayesianOccupancyGrid:
         # (each ray sees the cells earlier rays in the same scan changed), so the map is bit-identical either way.
         # Returns the number of cell updates.
         L = self.grid_log_odds
-        l_free, l_occ, l_min, l_max = self.l_free, self.l_occ, self.l_min, self.l_max
+        # float32 like the grid, so the Python loop rounds like the kernel on NumPy 1.x too (NumPy 1.24 promoted
+        # float32 + Python float to float64; NumPy 2 does not).
+        l_free, l_occ, l_min, l_max = (np.float32(v) for v in (self.l_free, self.l_occ, self.l_min, self.l_max))
         thresh_occ = self.thresh_occ
         width, height = self.width, self.height
         x_min, x_max, y_min, y_max, res = self.x_min, self.x_max, self.y_min, self.y_max, self.res

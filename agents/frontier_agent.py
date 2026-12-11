@@ -233,8 +233,8 @@ class FrontierAgent(BaseAgent):
 
         dist_map[sy, sx] = 0.0
         q = deque([(sx, sy)])
-        res = self.grid.res
-        diag_res = res * 1.41421356
+        res = np.float32(self.grid.res)   # float32 steps: same rounding as the kernel on NumPy 1.x and 2.x
+        diag_res = np.float32(self.grid.res * 1.41421356)
         neighbors = [
             (-1, 0, res), (1, 0, res), (0, -1, res), (0, 1, res),
             (-1, -1, diag_res), (-1, 1, diag_res), (1, -1, diag_res), (1, 1, diag_res)
