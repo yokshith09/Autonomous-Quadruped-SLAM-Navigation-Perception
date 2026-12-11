@@ -106,3 +106,16 @@ def test_forward_motion_refused_with_an_obstacle_at_the_bumper():
     io.scan_seq = 2
     r.apply_gait(0.0, 0.75)
     assert io.sent[0][0] == 0.0 and io.sent[1][0] > 0.0 and r.safety_stops == 1
+
+
+def test_camera_image_decoding_for_the_live_view():
+    from types import SimpleNamespace
+    from core.live_view import image_to_bgr
+    rgb = np.zeros((2, 3, 3), np.uint8)
+    rgb[..., 0] = 200                      # red in RGB order, row padding of 2 bytes
+    data = np.hstack([rgb.reshape(2, 9), np.zeros((2, 2), np.uint8)]).tobytes()
+    img = image_to_bgr(SimpleNamespace(height=2, width=3, step=11, encoding="rgb8", data=data))
+    assert img.shape == (2, 3, 3) and img[0, 0, 2] == 200 and img[0, 0, 0] == 0
+    depth = np.full((2, 3), 2000, np.uint16).tobytes()
+    assert image_to_bgr(SimpleNamespace(height=2, width=3, step=6, encoding="16UC1", data=depth))[0, 0, 0] == 127
+    assert image_to_bgr(SimpleNamespace(height=1, width=1, step=1, encoding="yuv422", data=b"\0")) is None

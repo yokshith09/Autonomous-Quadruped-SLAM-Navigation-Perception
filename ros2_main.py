@@ -8,12 +8,14 @@ In a second terminal, from this repository:
     python3 ros2_main.py --no-drive             # map while you drive it with the app or keyboard teleop
     python3 ros2_main.py --max-time 300         # autonomous exploration, 0.20 m/s cap, returns to start
 Stop at any time with Ctrl+C (sends zero velocity). Keep the LIMO app or remote at hand as the hardware stop.
+Live map and camera: open http://<robot-ip>:8080 in a browser on your PC (same Wi-Fi).
 Results: runs/limo_<YYYYMMDD_HHMMSS>/ (summary.json, trajectory.csv, map, knowledge graph, timeline).
 """
 import argparse
 import json
 import math
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -108,6 +110,8 @@ def build_agents(bus, io, profile, args):
     locomotion = LocomotionAgent(bus, robot_driver=robot)
     locomotion.calibrate_until = float(profile.get("gyro_calibration_s", 0.0))
     supervisor = SupervisorAgent(bus)
+    mapping.small_blob_label = "obstacle"    # blobs are labelled by size only; on a real robot "chair" is misleading
+    supervisor.announce_objects = False      # one line per blob flooded the terminal
 
     planner_module.NARROW_GAPS = bool(profile.get("narrow_gaps", False))
     # Clearance from obstacles to the robot's centre. The planner default (0.20 m) was set for the small quadruped; the
@@ -119,6 +123,9 @@ def build_agents(bus, io, profile, args):
     frontier.route_after = float(profile.get("gyro_calibration_s", 0.0))
     if profile.get("return_home", True):
         frontier.return_point = tuple(map(float, profile.get("return_point", (0.0, 0.0))))
+    # Runs limo_20261211_161534: the return goal snapped to a cell 0.41-0.46 m away (obstacles near the start), the
+    # robot stopped there and the 0.40 m check never passed.
+    frontier.return_radius = float(profile.get("return_radius_m", 0.50))
 
     agents = [perception, slam, mapping, frontier, planning, locomotion, supervisor]
     for a in agents:
@@ -138,6 +145,13 @@ def step_agent(agent, t, errors):
         errors[agent.name] = errors.get(agent.name, 0) + 1
 
 
+def map_image(agents, rows):
+    slam, mapping, planning = agents[1], agents[2], agents[4]
+    p = slam.pose_estimator.pose
+    trail = [(r[1], r[2]) for r in rows[::10]]
+    return mapping.grid.to_debug_image((p.x, p.y), p.yaw, path=list(planning.current_path or []), trajectory=trail)
+
+
 def save_results(run_dir, agents, rows, summary):
     perception, slam, mapping, frontier, planning, locomotion, supervisor = agents
     os.makedirs(run_dir, exist_ok=True)
@@ -148,8 +162,7 @@ def save_results(run_dir, agents, rows, summary):
     np.save(os.path.join(run_dir, "occupancy_log_odds.npy"), mapping.grid.grid_log_odds)
     try:
         import cv2
-        p = slam.pose_estimator.pose
-        cv2.imwrite(os.path.join(run_dir, "map.png"), mapping.grid.to_debug_image((p.x, p.y), p.yaw))
+        cv2.imwrite(os.path.join(run_dir, "map.png"), map_image(agents, rows))
     except Exception as e:
         print(f"  [WARN] map image not written: {e}")
     rep = supervisor.export_mission_report()
@@ -177,6 +190,9 @@ def main(argv=None):
     ap.add_argument("--imu-topic", default="/imu")
     ap.add_argument("--cmd-topic", default="/cmd_vel")
     ap.add_argument("--rate", type=float, default=20.0, help="control loop rate in Hz (default 20)")
+    ap.add_argument("--view-port", type=int, default=8080, help="live map web page port, 0 = off (default 8080)")
+    ap.add_argument("--camera-topic", default="/camera/color/image_raw",
+                    help="camera image shown on the web page only (not used for mapping); '' = off")
     args = ap.parse_args(argv)
 
     import rclpy
@@ -217,13 +233,36 @@ def main(argv=None):
     print(f"  Run {run_id}: {'DRIVING' if drive else 'NOT DRIVING (--no-drive)'}, cap {limo.MAX_V:.2f} m/s, "
           f"{args.max_time:.0f} s. Ctrl+C stops.")
 
+    if args.camera_topic:
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import Image
+        io.camera = None
+        io.create_subscription(Image, args.camera_topic, lambda m: setattr(io, "camera", m), qos_profile_sensor_data)
+    status = {"run": run_id, "state": "starting"}
+    if args.view_port:
+        from core import live_view
+        try:
+            live_view.start(args.view_port, lambda: map_image(agents, rows), lambda: getattr(io, "camera", None),
+                            lambda: status)
+            print(f"  Live map: http://<robot-ip>:{args.view_port}  (robot IP: hostname -I)")
+        except OSError as e:
+            print(f"  [WARN] live map not started on port {args.view_port}: {e}")
+    calib = float(profile.get("gyro_calibration_s", 0.0))
+    if calib > 0:
+        print(f"  Calibrating the gyro for {calib:.0f} s: keep the robot still.")
+
+    def _stop_on_signal(signum, frame):   # SSH closed (SIGHUP) or kill (SIGTERM): stop and save like Ctrl+C
+        raise KeyboardInterrupt
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, _stop_on_signal)
+
     period = 1.0 / args.rate
     errors, rows, loop_ms = {}, [], []
     step, stale_steps, overruns = 0, 0, 0
     end_reason = "interrupted"
     t0 = time.monotonic()
     next_tick = t0
-    last_print = last_safety_print = -1e9
+    last_print = last_safety_print = last_status = -1e9
     try:
         while True:
             spin(io, rclpy)
@@ -258,12 +297,22 @@ def main(argv=None):
                 p = bus.get_latest("pose/slam")
                 if p is not None and io.odom_pose is not None:
                     rows.append((round(t, 3), p.x, p.y, p.yaw, *io.odom_pose, locomotion.state_str))
+                if t - last_status > 1.0:
+                    last_status = t
+                    g = bus.get_latest("map/grid")
+                    status.update({"t_s": round(t), "state": locomotion.state_str,
+                                   "frontier": getattr(frontier, "state", "-"),
+                                   "pose": f"({p.x if p else 0:+.2f}, {p.y if p else 0:+.2f}, "
+                                           f"{math.degrees(p.yaw) if p else 0:+.0f} deg)",
+                                   "mapped_m2": round(float(np.count_nonzero(
+                                       mapping.grid.grid_log_odds <= mapping.grid.thresh_free)) * GRID_RES ** 2, 1),
+                                   "safety_stops": locomotion.robot.safety_stops})
                 if t - last_print > 5.0:
                     last_print = t
                     g = bus.get_latest("map/grid")
                     print(f"  t={t:5.0f}s  pose ({p.x if p else 0:+.2f}, {p.y if p else 0:+.2f}, "
                           f"{math.degrees(p.yaw) if p else 0:+.0f} deg)  {locomotion.state_str:<12} "
-                          f"frontier {getattr(frontier, 'state', '-'):<20} explored {g.explored_pct if g else 0:4.1f} %  "
+                          f"frontier {getattr(frontier, 'state', '-'):<20} mapped {status.get('mapped_m2', 0):5.1f} m2  "
                           f"cmd v={io.last_cmd[0]:.2f} w={io.last_cmd[1]:+.2f}", flush=True)
             loop_ms.append((time.perf_counter() - tick0) * 1000.0)
             step += 1
@@ -292,9 +341,12 @@ def main(argv=None):
             "returned_to_start": bool(getattr(frontier, "returned", False)),
             "distance_from_start_estimate_m": round(math.hypot(p.x, p.y), 3) if p else None,
             "explored_pct": round(bus.get_latest("map/grid").explored_pct, 1) if bus.get_latest("map/grid") else None,
+            "free_area_m2": round(float(np.count_nonzero(
+                mapping.grid.grid_log_odds <= mapping.grid.thresh_free)) * GRID_RES ** 2, 1),
             "loop_closures": len(slam.pose_estimator.loop_manager.loop_closures),
             "safety_stops": locomotion.robot.safety_stops,
         }
+        status["state"] = "finished: " + end_reason
         try:
             save_results(run_dir, agents, rows, summary)
             print(f"  [DONE] {end_reason}. Results in {run_dir}")

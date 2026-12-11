@@ -31,6 +31,7 @@ class MappingAgent(BaseAgent):
         self.room_centroids: Dict[int, Tuple[float, float]] = {}
         self.next_room_id: int = 1
         self._known_entities: List[Tuple[str, str, float, float]] = []
+        self.small_blob_label = "chair"   # size-only label; the LIMO run uses "obstacle" (no object recognition)
         # Obstacles the legs ran into but the camera cannot see (too low, or under a table edge): one cell 0.25 m ahead
         # of each contact stays occupied. Live run 23: five contacts in a row at (3.0, 0.1) because the planner kept
         # routing back through an obstacle the map never held.
@@ -198,7 +199,7 @@ class MappingAgent(BaseAgent):
             if span_m >= 1.2:
                 cls_name = "wall"
             elif 0.18 <= span_m <= 1.05:
-                cls_name = "chair"
+                cls_name = self.small_blob_label
             else:
                 continue
 

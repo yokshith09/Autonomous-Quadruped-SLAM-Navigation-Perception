@@ -13,6 +13,7 @@ class SupervisorAgent(BaseAgent):
         super().__init__("SupervisorAgent", bus, update_rate_hz)
         self.knowledge_graph = SpatialKnowledgeGraph()
         self.episodic_memory = EpisodicMemory()
+        self.announce_objects = True   # print each new detection (off on the LIMO: size-only blobs flood the log)
         self.places = SpatialMemory(bucket=1.0)  # doorways (and later objects) by position, metres
         self.latest_pose: Optional[PoseMsg] = None
         self.latest_grid: Optional[GridMapMsg] = None
@@ -61,7 +62,7 @@ class SupervisorAgent(BaseAgent):
             is_new = e_id not in self.knowledge_graph.entities
             self.knowledge_graph.get_or_create_room(room_id)
             self.knowledge_graph.add_entity(e_id, cls_name, pos, room_id=room_id)
-            if is_new and cls_name == "chair":
+            if is_new and self.announce_objects and cls_name != "wall":
                 print(f"  [SUPERVISOR] Detected new object: {e_id} at ({pos[0]:.2f}, {pos[1]:.2f}) in Room {room_id}")
 
     def step(self, current_time: float) -> None:

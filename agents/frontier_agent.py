@@ -106,6 +106,7 @@ class FrontierAgent(BaseAgent):
         self.strategy = "ours"          # "nearest": Yamauchi nearest-frontier baseline (benchmark only)
         self.return_point = None        # after exploration: walk here and stop (main_agentic: start pose or profile)
         self.returned = False
+        self.return_radius = 0.40       # LIMO: 0.50 (ros2_main.py)
         # Operator search route (scene profile "route"): waypoints visited in order before free exploration. Each is
         # approached through the reachable cell nearest to it (it may still be unknown); a waypoint that gets no closer
         # for ROUTE_STALL_S is skipped, so a blocked route never holds the robot.
@@ -342,7 +343,7 @@ class FrontierAgent(BaseAgent):
         if self.return_point is not None:
             # Return to the start point (or the point given in the scene profile) and stop there.
             wx, wy = self.return_point
-            if self.returned or math.hypot(wx - rx, wy - ry) < 0.40:
+            if self.returned or math.hypot(wx - rx, wy - ry) < self.return_radius:
                 if not self.returned:
                     print(f"  [FRONTIER] Back at the return point ({wx:.2f}, {wy:.2f}): mission finished.")
                 self.returned = True
@@ -603,8 +604,11 @@ class FrontierAgent(BaseAgent):
                                 f"{len(all_frontiers)} frontier(s) left, none reachable.")
 
         if not candidates:
-            # Fallback if robot is temporarily boxed in: pick closest raw frontier
+            # Fallback if robot is temporarily boxed in: pick closest raw frontier, never a retired one (LIMO run
+            # limo_20261211_155543 re-picked one unreachable frontier ~60 times in 20 s and stood idle).
             for f in all_frontiers:
+                if self._is_blacklisted(f[0], f[1]):
+                    continue
                 wx, wy = self.grid.grid_to_world(f[0], f[1])
                 candidates.append((f, math.hypot(wx - rx, wy - ry)))
 

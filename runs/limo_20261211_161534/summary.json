@@ -1,0 +1,35 @@
+{
+ "run_id": "limo_20261211_161534",
+ "end_reason": "stopped with Ctrl+C",
+ "duration_s": 67.8,
+ "steps": 1292,
+ "loop_ms_p50": 20.6,
+ "loop_ms_p95": 47.2,
+ "loop_overruns": 113,
+ "stale_sensor_steps": 0,
+ "agent_errors": {},
+ "agent_error_counts": {
+  "PerceptionAgent": 0,
+  "SLAMAgent": 0,
+  "MappingAgent": 0,
+  "FrontierAgent": 0,
+  "PlanningAgent": 0,
+  "LocomotionAgent": 0,
+  "SupervisorAgent": 0
+ },
+ "final_estimate": [
+  0.4,
+  -0.235,
+  2.843
+ ],
+ "final_odometry": [
+  -6.16,
+  -1.356,
+  1.99
+ ],
+ "returned_to_start": false,
+ "distance_from_start_estimate_m": 0.464,
+ "explored_pct": 17.1,
+ "loop_closures": 0,
+ "safety_stops": 17
+}

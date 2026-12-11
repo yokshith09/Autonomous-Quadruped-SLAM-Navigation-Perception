@@ -372,3 +372,23 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   heading error), clearance 0.30 m and a front-bumper stop (box-corner graze). Simulator runs were not repeated; the
   shared changes keep the simulator path identical (all simulator tests pass).
 - Ready for the robot: next is LIMO_RUNBOOK.md steps 1-5 on the real LIMO.
+
+## 2026-12-11 (evening) - first runs on the real LIMO Pro, fixes
+
+- Owner ran the robot (runs/limo_20261211_155543 .. _164529, copied from the robot): sensors OK (/scan 10 Hz 247 beams
+  -110..110 deg, /odom 50 Hz, /imu 100 Hz); 2 runs without driving, 3 autonomous runs (0.15 m/s, stopped by Ctrl+C
+  after 38-108 s); obstacles seen and avoided, re-planning works, 0 agent errors, safety stops 17-38 per run. Run
+  _164529 has only manifest.json (process ended without saving; cause not known, likely the ssh session closed).
+- Problems reported by the owner and found in the logs, and what was changed:
+  - Same unreachable frontier re-picked ~60 times in 20 s, robot idle (run _155543): the boxed-in fallback in
+    frontier_agent.py ignored retired frontiers. It now skips them.
+  - Return to start never finished (run _161534 stopped 0.41-0.46 m away; check was 0.40 m): LIMO return radius 0.50 m.
+  - No live map, no camera picture: new web page core/live_view.py, http://<robot-ip>:8080 (map, status, camera).
+  - "explored %" rising while stopped: it is the share of the 16 x 16 m window; terminal now prints mapped m2.
+  - "chair" detections were size-only obstacle blobs: labelled "obstacle" on the LIMO and not printed.
+  - 10 s still at start: gyro calibration, now 5 s and announced.
+  - Results lost when the process is killed: SIGHUP/SIGTERM now stop and save like Ctrl+C.
+  - map.png now draws the travelled path and the plan.
+- Verified: tests 100 passed (Python 3.12); mock mission over ROS 2 Foxy in WSL (runs/mock_limo_20261211_174717):
+  returned to start, 0 agent errors, 0 unreachable repeats, web page served map and status (camera 404, mock has none).
+  Not yet verified on the real robot.

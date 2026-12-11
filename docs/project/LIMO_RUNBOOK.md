@@ -86,8 +86,17 @@ keyboard teleop (`ros2 launch limo_bringup limon_teletop_keyboard.launch.py` in 
 ```
 python3 ros2_main.py --max-speed 0.15 --max-time 120
 ```
-The robot stands still for 10 s (gyro calibration), then explores, then drives back to where it started and stops.
-Watch it; Ctrl+C or the app stops it. **[send]** `summary.json`, `map.png` and the terminal output.
+The robot stands still for 5 s (gyro calibration), then explores, then drives back to where it started and stops.
+Watch it; Ctrl+C or the app stops it.
+
+**Live map and camera:** while the program runs, open `http://<robot-ip>:8080` in a browser on the PC (same Wi-Fi; the
+robot IP is the one used for ssh). It refreshes every second: map (green = path driven, yellow = plan), status line,
+and the camera image if the camera driver runs (`ros2 launch astra_camera dabai.launch.py` in another terminal). The
+camera is only shown, not used for mapping. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
+
+The terminal shows `mapped .. m2`: the floor area seen as free. The `explored %` of older runs was that area as a share
+of the whole 16 x 16 m map window, not of the room, so 25 % was about 64 m2. It keeps rising while the robot stands
+still because the lidar keeps filling in cells it sees far away. **[send]** `summary.json`, `map.png` and the terminal output.
 
 ## 8. Longer runs
 
