@@ -35,6 +35,8 @@ or copy the repository folder from your PC (USB stick, or `scp -r` over Wi-Fi) t
 
 ## 3. Install the Python packages (once)
 
+Shortcut for steps 3 and 5: start the drivers (step 4), then run `bash limo_setup.sh` and send its whole output.
+
 ```
 cd ~/agentic
 python3 --version                       # expect 3.8.x
