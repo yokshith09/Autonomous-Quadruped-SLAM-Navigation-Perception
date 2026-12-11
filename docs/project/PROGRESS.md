@@ -356,3 +356,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   Recorded as D30-D34 in `DECISIONS.md`, tasks T25-T30 in `TASKS.md`.
 - Committed the knowledge base, audit and scene 2 file. Not committed: the large replay `.npz` files (now ignored)
   and the accidental scene 2 re-score of `runs/20261113_213216/truth_eval.json` (T29).
+## 2026-12-11 - Branch limo-ros2: plan for the AgileX LIMO Pro (ROS 2 Foxy)
+- New branch `limo-ros2` from `improve/exploration` (`6a0f15e`). Plan in `LIMO_ROS2_PORT.md`, pins in `requirements-foxy.txt`.
+- Verified: robot has a Jetson Orin Nano, Ubuntu 20.04, 360 deg YDLIDAR T-mini Pro (`/scan`), Dabai depth camera, IMU
+  (`/imu`), wheel odometry (`/odom`), `/cmd_vel`. `rclpy` needs Python 3.8. Our runtime code parses as 3.8; all pinned
+  dependencies have 3.8 ARM64 wheels; 89/91 tests pass on 3.8 (2 Python-fallback equivalence tests fail; compiled
+  kernels identical to 3.12). PC WSL Foxy: rclpy OK, missing pip/scipy/OpenCV/Numba/cv_bridge.
+- No robot code yet.

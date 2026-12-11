@@ -61,6 +61,8 @@ channel for an operator to drive the robot or send goals during a run; the only 
 connect over a network, so running the program on another machine than the simulator, or adding a goal/teleop topic on
 the bus, is possible but not implemented. Not decided yet (T28).
 
+| D35 | **Port the system to the AgileX LIMO Pro (ROS 2 Foxy) on a separate branch limo-ros2** (owner, 2026-12-11). Use `rclpy` on Python 3.8; keep the agents and algorithms, replace only the simulator interface | Old work stays on `improve/exploration` and `main`. Plan and verified facts: `LIMO_ROS2_PORT.md` | L1-L11 |
+
 ## C. Rejected or reverted (do not re-propose without new evidence)
 
 All were replay- or live-tested. Source: `PROGRESS.md`, `RESEARCH.md`, memory `accuracy_limits_nov13`.

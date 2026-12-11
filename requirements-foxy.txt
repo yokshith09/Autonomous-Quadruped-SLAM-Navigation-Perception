@@ -1,0 +1,9 @@
+# Python 3.8 versions for ROS 2 Foxy (Ubuntu 20.04, Jetson Orin Nano on the AgileX LIMO Pro).
+# Each has a cp38 aarch64 wheel on PyPI (checked 2026-12-11). rclpy comes from ROS 2 Foxy, not pip.
+# Tested on Python 3.8: 89/91 tests pass (see docs/project/LIMO_ROS2_PORT.md, task L10).
+numpy==1.24.4
+numba==0.58.1
+scipy==1.10.1
+opencv-python==4.10.0.84
+psutil>=5.9
+matplotlib<3.8
