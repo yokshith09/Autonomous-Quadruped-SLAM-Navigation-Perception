@@ -1,5 +1,8 @@
 # Plan from the frozen results to the benchmarks (set 2026-11-14)
 
+> **Historical (2026-12-11):** every step of this plan was completed by 2026-11-15 (see `PROGRESS.md`). Current open
+> work is in `TASKS.md`.
+
 One system, several environments: every result is reported per scene and as the average across scenes.
 Rules: save every run (commit run folder, copy best runs to E:\project_phase1\best_results_backup), log every decision in
 PROGRESS.md, never overwrite a best result (tags), short runs first.

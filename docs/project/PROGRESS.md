@@ -3,7 +3,19 @@
 What is done and what is not, updated after every step. Fix details and evidence live in `FIXES.md`; the rules live in
 `IMPROVEMENT_PROTOCOL.md`. Branch for all work: `improve/exploration`. `main` changes only with the owner's approval.
 
-_Last updated: 2026-11-07_
+_Last updated: 2026-12-11. The sections below are a dated history and are kept as written; where a later entry
+corrects an earlier one, the correction is at the end. Open work: `TASKS.md`. Known errors in older claims:
+`KNOWN_ISSUES.md` section 1._
+
+## Current state (2026-12-11)
+- Code: seven-agent navigation stack, final form on branch `improve/exploration` (last code change `c117bd5`, return to
+  start, 2026-11-15). 91 tests pass.
+- Final results: scene 1 `runs/20261115_001709`, scene 2 `runs/20261115_022940` (tag `final-multi-env-v2`); all planned
+  benchmarks done. Phase II report and slides written; README rewritten 2026-11-18.
+- No simulator work since 2026-11-15. Open items: documentation corrections (building claim, agent rates, failure
+  handling, joint count), scene 2 building crossing, a live run with return to start.
+
+_The "Goal" table and "Plan" below are from 2026-11-07 (scene 1 era)._
 
 ## Goal
 The robot explores **every room** of an unknown building on its own (no map, no prior knowledge), **remembers** what it has
@@ -308,3 +320,39 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Nearest-frontier baseline, scene 2 (runs/20261115_032432_nearest_scene2, 2400 s): floor 72.4 % (ours 85.8), map recall 44.7 % (66.4), F1 52.1 % (67.1), ATE 36.2 cm (28.8), stuck 7 (5), collisions 0 (0); never entered the building (ours did). evaluation/exploration_compare.py, docs/results/explore_compare_scene2.png. Replay checks on the scene 2 full-run recording: submap 8 37.2 cm vs 16 28.8 cm (keep 16); odometry scale +6.5 % 51.8 cm; scan heading correction 0.05/0.1/0.2: 65/69/110 cm (keep off) - remaining error is ~2 deg gyro heading drift.
 - Nearest-frontier baseline, scene 1 (runs/20261115_041713_nearest_scene1, 1800 s): floor 84.9 % (ours 94.2), stuck 18 (1), ATE 17.5 cm (14.8), map F1 89.1 % (88.8), collisions 0. Average over both scenes: floor 90.0 vs 78.7 %, stuck 3 vs 12.5 per run, ATE 21.8 vs 26.9 cm. Report Table 9 + Figure 3; panel guide 9.4. All planned benchmarks done (3a-3g).
 - Scene 2 error analysis (2026-11-15, recording of 20261115_022940): true gyro bias drifts 0.048 -> 0.050 -> 0.057 deg/s over 40 min (start calibration measured 0.048 correctly); heading error grows ~1.2 deg / 10 min. Replays: re-estimating the bias every 6 min from 30 s of data 38.6 cm; oracle per-segment bias (heading error 2.0 -> 0.8 deg) 43.3 cm vs 28.8 cm as recorded. Decision: no periodic gyro re-calibration - heading is not the limiting error; translation (leg odometry on open stretches, 26 % scan-match acceptance) is. ATE < 11 cm over 40 min in the rubble field is not reachable with the current sensing; it holds for ~17 min.
+
+## 2026-11-15 to 2026-11-18 - Return to start, Phase II report, slides, README
+- `c117bd5` (2026-11-15 13:08): after exploration the robot walks to its start point (or the profile's `return_point`)
+  and stops; unit test `test_returns_to_start_point_after_exploration`. Recorded after both final runs, so no final run
+  shows it.
+- Phase II report (`docs/report_phase2/Phase2_Report.tex/.pdf`), architecture figures (`evaluation/report_figure_*.py`,
+  `drawio_kit.py`, `pipeline_icons.py`) and slides (`G040_ppt_ordered.tex`, final page order for five speakers).
+- 2026-11-18: README rewritten for the final system (`62185d3`), building claim corrected (`5edc3f9`). Not pushed.
+
+## 2026-12-11 - Correction: the scene 2 robot did not pass through the building
+- The 2026-11-15 entry above says "PASSED THROUGH THE BUILDING (... from t=218 s, out of the north doorway at t=594 s)".
+  The true path in `runs/20261115_022940/trajectory.csv` does not support this: west part entered from the south at
+  ~185 s and left south at ~297 s; north gap entered at ~602 s, inner room (0.86, 2.70) at ~640 s, left north ~669 s.
+  No south-to-north crossing; closest true approach to the east-room waypoint 0.61 m. The robot counted waypoints as
+  reached on its estimated pose (0.6 m radius). The nearest-frontier run reached only the south edge (206-263 s).
+  Details: `KNOWN_ISSUES.md` K1.
+
+## 2026-12-11 - Project knowledge base
+- Added `CLAUDE.md`, `docs/project/OVERVIEW.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `TASKS.md`, `KNOWN_ISSUES.md`,
+  verified against the code, run folders and git history. Banners added to the stale plan files.
+- Found while verifying: declared agent rates are not enforced (actual 20/20/20/2/4/20/2 Hz); every agent except the
+  Supervisor catches its own errors; both final runs were recorded with uncommitted changes. See `KNOWN_ISSUES.md`.
+
+## 2026-12-11 - Status audit
+- `docs/project/STATUS_AUDIT.md`: every feature classified as completed / partial / completed-but-improper / pending /
+  blocked, with evidence. Verified: 91 tests pass, but `test_overhead_estimate_is_small_and_scales` failed once in three
+  full runs (flaky timing test); ground-truth audit 4/4 on the final scene 2 run; 0 agent errors in both final runs.
+- Not verified live (simulator not running): return to start (only unit-tested), scene 2 building crossing (not achieved).
+- Fix runs toward the target ATE < 11 cm / all accuracy > 95 % / 0 stuck: not started, owner chose "Not now".
+- New tasks T20-T24 in `TASKS.md`.
+## 2026-12-11 - Owner decisions recorded
+- Scene 2 is not completed (building not passed; TC-02 reported wrongly). Operator route is reference only, optional.
+  Measurement tools to be re-verified; benchmarks need a redo. Open question: remote control (not implemented).
+  Recorded as D30-D34 in `DECISIONS.md`, tasks T25-T30 in `TASKS.md`.
+- Committed the knowledge base, audit and scene 2 file. Not committed: the large replay `.npz` files (now ignored)
+  and the accidental scene 2 re-score of `runs/20261113_213216/truth_eval.json` (T29).

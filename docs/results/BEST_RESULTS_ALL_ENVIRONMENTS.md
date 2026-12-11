@@ -1,5 +1,9 @@
 # Best results across environments (one system, same code)
 
+> **Note (2026-12-11):** this file holds the best *recorded* run per scene (12.0 cm average). The final full-length
+> runs of 2026-11-15 (scene 1 `runs/20261115_001709` 14.8 cm, scene 2 `runs/20261115_022940` 28.8 cm, average
+> 21.8 cm) are the current-code results; see `README.md` section 11. The "pending full-length rescue run" below was done.
+
 The system is evaluated as one robot across several environments. The final result is the performance over
 all environments, not one table per scene. Only scene settings (floor calibration, map window, gyro
 calibration time, route) differ, and they live in `config/scenes/<scene>.json`.

@@ -1,5 +1,9 @@
 # Plan: best results, then benchmarks, then the real robot (set 2026-11-12)
 
+> **Historical (2026-12-11):** T1-T6 were done by 2026-11-15 (benchmarks 3a-3g in `PROGRESS.md`, results in
+> `docs/results/benchmarks_*.md`) even where this file still says open. Real-robot work and the team's own model are not
+> started. Current open work is in `TASKS.md`.
+
 Order agreed with the user:
 1. Best results in simulation (freeze a configuration).
 2. Benchmark and compare (target: end of day 2026-11-12).

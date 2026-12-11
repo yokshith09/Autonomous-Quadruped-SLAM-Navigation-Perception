@@ -18,3 +18,7 @@ captured_matrices/
 runs/*/recording.npz.scans.f64
 runs/*/recording.npz.thumbs.u8
 runs/*/recording.npz.cloud.f32
+
+# derived replay files (too large for GitHub)
+runs/*/rescaled.npz
+runs/*/trunc.npz

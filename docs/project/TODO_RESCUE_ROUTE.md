@@ -1,5 +1,9 @@
 # Deferred task (set 2026-11-14, do in a few days): rescue scene full route
 
+> **Status (2026-12-11):** partly done. Route v2/v3 were traced from the drawing and the full 40-min run
+> `runs/20261115_022940` followed it (59/70 waypoints, 0 collisions, 5 stuck, ATE 28.8 cm). The building gap was
+> **not** crossed south to north (see `KNOWN_ISSUES.md` K1). Remaining work: `TASKS.md` T10.
+
 Requested by the user on 2026-11-14; deferred for lack of time. Drawing: docs/results/rescue_requested_route_2026-11-14.png
 (cyan line over the run 19 map).
 
