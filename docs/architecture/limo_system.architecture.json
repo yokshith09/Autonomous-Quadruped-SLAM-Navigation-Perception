@@ -1,0 +1,320 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Autonomous exploration on the AgileX LIMO Pro (ROS 2 Foxy)",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "drivers",
+      "type": "external",
+      "label": "LIMO drivers",
+      "sublabel": "limo_bringup",
+      "pos": [
+        40,
+        280
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "lidar, odom, IMU"
+    },
+    {
+      "id": "dabai",
+      "type": "external",
+      "label": "Dabai camera",
+      "sublabel": "astra_camera",
+      "pos": [
+        40,
+        90
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "io",
+      "type": "messagebus",
+      "label": "LimoIO node",
+      "sublabel": "core/limo.py",
+      "pos": [
+        270,
+        280
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "rclpy"
+    },
+    {
+      "id": "perception",
+      "type": "backend",
+      "label": "Lidar perception",
+      "sublabel": "220 deg lidar",
+      "pos": [
+        500,
+        280
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "slam",
+      "type": "backend",
+      "label": "SLAM",
+      "sublabel": "ICP + pose graph",
+      "pos": [
+        730,
+        280
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "depth",
+      "type": "backend",
+      "label": "Depth obstacles",
+      "sublabel": "core/depth.py",
+      "pos": [
+        960,
+        90
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "floor fit"
+    },
+    {
+      "id": "map",
+      "type": "database",
+      "label": "Occupancy map",
+      "sublabel": "lidar + camera",
+      "pos": [
+        960,
+        280
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "frontier",
+      "type": "backend",
+      "label": "Frontier explorer",
+      "sublabel": "explore, go home",
+      "pos": [
+        960,
+        480
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "planning",
+      "type": "backend",
+      "label": "A* planner",
+      "sublabel": "0.30 m clearance",
+      "pos": [
+        730,
+        480
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "locomotion",
+      "type": "security",
+      "label": "Locomotion",
+      "sublabel": "bumper stop",
+      "pos": [
+        500,
+        480
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Live map page",
+      "sublabel": "http :8080",
+      "pos": [
+        1190,
+        190
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "run",
+      "type": "database",
+      "label": "Run folder",
+      "sublabel": "runs/limo_<time>",
+      "pos": [
+        1190,
+        380
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "map, path, photos"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Robot drivers",
+      "wraps": [
+        "drivers",
+        "dabai"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "ros2_main.py on the robot's Jetson: one 20 Hz loop",
+      "wraps": [
+        "io",
+        "perception",
+        "slam",
+        "depth",
+        "map",
+        "frontier",
+        "planning",
+        "locomotion",
+        "web",
+        "run"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "sensor-topics",
+      "from": "drivers",
+      "to": "io",
+      "label": "/scan /odom /imu",
+      "variant": "emphasis"
+    },
+    {
+      "id": "depth-image",
+      "from": "dabai",
+      "to": "depth",
+      "label": "depth image"
+    },
+    {
+      "id": "scan-in",
+      "from": "io",
+      "to": "perception",
+      "label": "scan"
+    },
+    {
+      "id": "points-to-slam",
+      "from": "perception",
+      "to": "slam",
+      "label": "points"
+    },
+    {
+      "id": "pose-to-map",
+      "from": "slam",
+      "to": "map",
+      "label": "pose"
+    },
+    {
+      "id": "camera-layer",
+      "from": "depth",
+      "to": "map",
+      "label": "low obstacles",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 76
+    },
+    {
+      "id": "grid-to-frontier",
+      "from": "map",
+      "to": "frontier",
+      "label": "grid",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 60
+    },
+    {
+      "id": "target",
+      "from": "frontier",
+      "to": "planning",
+      "label": "target"
+    },
+    {
+      "id": "path",
+      "from": "planning",
+      "to": "locomotion",
+      "label": "path"
+    },
+    {
+      "id": "cmd-vel",
+      "from": "locomotion",
+      "to": "drivers",
+      "label": "/cmd_vel",
+      "variant": "emphasis"
+    },
+    {
+      "id": "live-render",
+      "from": "map",
+      "to": "web",
+      "label": "1 s refresh"
+    },
+    {
+      "id": "save",
+      "from": "map",
+      "to": "run",
+      "label": "saved at end",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Sensing",
+      "items": [
+        "Lidar: walls and SLAM matching (rear 140 deg blind)",
+        "Depth camera: obstacles 4-40 cm above the floor",
+        "Camera height and tilt measured from the floor at start"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Decisions",
+      "items": [
+        "Frontier picks where to look next",
+        "Time kept back for the way home",
+        "Retraces its own path if the start is cut off"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Safety and record",
+      "items": [
+        "Bumper stop uses lidar and camera obstacles",
+        "Stops if sensor data is older than 0.5 s",
+        "Map, path, photos with pose, logs saved per run"
+      ]
+    }
+  ]
+}
