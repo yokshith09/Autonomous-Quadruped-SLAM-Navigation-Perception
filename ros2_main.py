@@ -357,7 +357,11 @@ def main(argv=None):
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import Image
         io.camera = None
-        io.create_subscription(Image, args.camera_topic, lambda m: setattr(io, "camera", m), qos_profile_sensor_data)
+        io.camera_t = None
+
+        def _on_camera(m):
+            io.camera, io.camera_t = m, time.monotonic()
+        io.create_subscription(Image, args.camera_topic, _on_camera, qos_profile_sensor_data)
     depth = None
     if args.depth_topic:
         from rclpy.qos import qos_profile_sensor_data
@@ -487,7 +491,9 @@ def main(argv=None):
                     status.clear()
                     status.update({"run": run_id, "t_s": round(t), "goal": goal, "motion": locomotion.state_str,
                                    **m, "cmd": f"v {io.last_cmd[0]:.2f} m/s, w {io.last_cmd[1]:+.2f} rad/s",
-                                   "safety_stops": locomotion.robot.safety_stops})
+                                   "safety_stops": locomotion.robot.safety_stops,
+                                   "camera_image_age_s": (round(time.monotonic() - io.camera_t, 1)
+                                                          if getattr(io, "camera_t", None) else "no image")})
                     info_lines[:] = [f"t {t:.0f} s | {goal} | driven {m['driven_m']} m | mapped free {m['mapped_m2']} m2"
                                      f" | visited {m['visited_m2']} m2 | camera obstacle cells {m['camera_cells']}"]
                 if t - last_print > 5.0:
