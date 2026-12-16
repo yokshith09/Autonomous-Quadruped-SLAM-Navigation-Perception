@@ -22,3 +22,6 @@ runs/*/recording.npz.cloud.f32
 # derived replay files (too large for GitHub)
 runs/*/rescaled.npz
 runs/*/trunc.npz
+
+# raw ros2 bags from --record (large; keep on the robot / backup drive)
+runs/*/bag/*.db3
