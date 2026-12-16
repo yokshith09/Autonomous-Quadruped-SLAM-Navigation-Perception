@@ -429,15 +429,18 @@ def main(argv=None):
         including what is behind the robot where the lidar cannot see."""
         pz = slam.pose_estimator.pose
         ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.30)
-        occ = mapping.grid.grid_log_odds[ys, xs] > mapping.grid.thresh_occ
+        wx = (xs + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
+        wy = (ys + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
+        c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
+        bx, by = wx * c + wy * s_, -wx * s_ + wy * c
+        # Lidar marks only where the lidar is blind (behind, |bearing| > 105 deg); in its view the live scan decides.
+        # Mock 16 Dec: marks 0.20 m ahead left by a passing person (too close for the lidar to clear) boxed it in.
+        occ = (mapping.grid.grid_log_odds[ys, xs] > mapping.grid.thresh_occ) & (np.abs(np.arctan2(by, bx)) > np.radians(105))
         if depth is not None:
-            occ |= depth.layer.occupied()[ys, xs]
+            occ |= depth.layer.occupied()[ys, xs]   # camera memory: low objects the lidar never sees
         if not np.any(occ):
             return None
-        wx = (xs[occ] + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
-        wy = (ys[occ] + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
-        c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
-        return np.column_stack([wx * c + wy * s_, -wx * s_ + wy * c])
+        return np.column_stack([bx[occ], by[occ]])
 
     locomotion.robot.map_points = map_points_near
     stall = {"anchor": None, "longest_s": 0.0}
@@ -657,7 +660,7 @@ def main(argv=None):
                 bag.send_signal(signal.SIGINT)
                 try:
                     bag.wait(timeout=10)
-                except Exception:
+                except BaseException:   # also a second Ctrl+C (robot 16 Dec: it aborted the program here)
                     bag.kill()
             print(f"  [DONE] {end_reason}. Results in {run_dir}")
             print("  " + json.dumps({k: summary[k] for k in ("duration_s", "returned_to_start", "driven_m_odometry",

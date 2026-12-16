@@ -434,3 +434,17 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   returning; driven 17-20 m. Before the turn check one run had 35 contacts (all turning on the spot by a chair leg).
   Old code (68be711) on the same mock: 0 contacts but quit after 23 s having driven 2.6 m.
 - Not verified on the real robot yet.
+
+## 2026-12-16 (later) - robot run with d52fddc froze in front of a wall: directional turn check
+
+- Real robot run `runs/limo_20261216_160340` (`--record`, 180 s): explored, started home, stopped 0.8 m from the start
+  at t=84 s with a wall front-left (owner confirmed). Forward refused by the bumper (correct, ~800 stops); every turn
+  refused because the wall was inside the 0.21 m corner-sweep circle, although turning right moves the body away.
+- Fixes: `core/limo.turn_clear` checks the next 30 deg of a turn in its own direction and turns the other way if only
+  one side is blocked; when the bumper stops forward motion and nothing asks for a turn, the robot turns away from the
+  obstacle; lidar map marks are used for turn checks only in the blind rear (in view, the live scan decides; stale
+  marks 0.20 m ahead from a passing person boxed the mock in for 119 s); no reversing at all (both remaining mock
+  touches were reversing into the walking person); a second Ctrl+C no longer aborts the program.
+- Verified: tests 107 passed. Mock with chairs and walking person, before removing reversing: 3 runs, all returned to
+  start, longest stall 7-9 s, touches 1/1/0 all while reversing (`runs/limo_20261216_1625*`.. see summaries).
+  Not yet verified on the real robot.

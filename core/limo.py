@@ -26,11 +26,33 @@ EDGE_V = 0.06        # m/s used to move clear of something inside the sweep circ
 EDGE_S = 2.0         # keep one edging direction this long (no back-and-forth along a wall)
 
 
+TURN_AWAY_W = 0.6    # rad/s used when the bumper stops forward motion and nothing asks for a turn
+TURN_AWAY_S = 1.5    # held (while still blocked) up to this long, so the heading controller does not undo it
+
+
+def turn_clear(points, w, look_deg=30.0):
+    """True when turning on the spot at sign(w) for the next look_deg keeps every point outside the body (+1 cm).
+    Robot run limo_20261216 (d52fddc): an obstacle 0.17 m front-left blocked every turn, although turning right moves
+    the body away from it, and the robot stood 90 s."""
+    if points is None or len(points) == 0:
+        return True
+    hl, hw = HALF_LENGTH + 0.01, HALF_WIDTH + 0.01
+    now_in = (np.abs(points[:, 0]) < hl) & (np.abs(points[:, 1]) < hw)
+    p = points[~now_in & (np.hypot(points[:, 0], points[:, 1]) < SWEEP_R)]   # under the robot: self-hit or old mark
+    if len(p) == 0:
+        return True
+    for a in np.radians(np.arange(5.0, look_deg + 0.1, 5.0)) * np.sign(w):
+        c, s_ = math.cos(a), math.sin(a)   # point in the body frame after the body turned by a
+        x, y = p[:, 0] * c + p[:, 1] * s_, -p[:, 0] * s_ + p[:, 1] * c
+        if np.any((np.abs(x) < hl) & (np.abs(y) < hw)):
+            return False
+    return True
+
+
 def sweep_escape(points, rear_points):
     """Turning on the spot with something inside SWEEP_R clips it with a corner (mock 16 Dec: 35 touches on a chair leg
     behind the robot, which the 220 deg lidar cannot see; the map still has it). Returns None when the turn is safe,
-    else the forward speed that moves away: forward when the nearest point is behind the centre, back when in front
-    (back only if the map shows nothing behind), 0.0 when neither is possible."""
+    else the forward speed that moves away: forward when the way ahead is clear, else 0.0 (never backwards)."""
     if points is None or len(points) == 0:
         return None
     body = (np.abs(points[:, 0]) < HALF_LENGTH + 0.01) & (np.abs(points[:, 1]) < HALF_WIDTH + 0.01)
@@ -42,11 +64,8 @@ def sweep_escape(points, rear_points):
     nearest = points[inside][np.argmin(d[inside])]
     if nearest[0] < 0.0 and not blocked_ahead(points):
         return EDGE_V
-    behind = rear_points is not None and len(rear_points) > 0 and bool(np.any(
-        (rear_points[:, 0] < 0.0) & (rear_points[:, 0] > -(HALF_LENGTH + STOP_AHEAD_M))
-        & (np.abs(rear_points[:, 1]) < HALF_WIDTH + STOP_SIDE_M)))
-    if nearest[0] >= 0.0 and not behind:
-        return -EDGE_V
+    # No reversing: the lidar is blind behind the robot (mock 16 Dec: both remaining touches were while reversing into
+    # a person walking behind it). If forward is blocked too, stand still and let the recovery ladder act.
     if not blocked_ahead(points):
         return EDGE_V
     return 0.0
@@ -110,6 +129,7 @@ class LimoRobot:
         self.map_points = None     # callable -> (N, 2) robot-frame occupied map cells near the robot, all round
         self.turn_blocks = 0       # control steps where a turn on the spot was replaced by edging clear
         self._edge = (0.0, -1.0)   # (speed, until monotonic time)
+        self._turn_away = (0.0, -1.0)   # (w, until monotonic time)
 
     def scan_points(self):
         s = getattr(self.io, "scan", None)
@@ -132,22 +152,41 @@ class LimoRobot:
     def _send(self, v):
         w = self._w if self._steered else 0.0
         self._steered = False
+        now = time.monotonic()
+        scan = self.scan_points()
         extra = self.extra_points() if self.extra_points is not None else None
-        if v > 0.0 and (blocked_ahead(self.scan_points()) or blocked_ahead(extra)):
-            v = 0.0   # hard stop; the locomotion watchdog sees no progress and turns away
+        blocked = blocked_ahead(scan) or blocked_ahead(extra)
+        if now < self._turn_away[1] and blocked:     # keep turning away until the way ahead is clear
+            v, w = 0.0, self._turn_away[0]
+        elif v > 0.0 and blocked:
+            v = 0.0   # hard stop
             self.safety_stops += 1
-        if abs(w) > 0.05 and abs(v) < 0.02:   # turn on the spot: corners sweep SWEEP_R
-            near = [q for q in (self.scan_points(), extra, self.map_points() if self.map_points else None)
+            if abs(w) < 0.05:
+                # Nothing asks for a turn (the avoid steer bias is too small to clear it): turn away from what blocks,
+                # held for TURN_AWAY_S. Robot run 16 Dec: 800 bumper stops at v 0, w 0 in front of one obstacle.
+                blk = np.vstack([q for q in (scan, extra) if q is not None and len(q)])
+                ahead = blk[(blk[:, 0] > 0.0) & (blk[:, 0] < HALF_LENGTH + STOP_AHEAD_M)
+                            & (np.abs(blk[:, 1]) < HALF_WIDTH + STOP_SIDE_M)]
+                w = -TURN_AWAY_W if float(np.mean(ahead[:, 1])) >= 0.0 else TURN_AWAY_W
+                self._turn_away = (w, now + TURN_AWAY_S)
+        if abs(w) > 0.05 and abs(v) < 0.02:   # turn on the spot: check where the corners will go
+            near = [q for q in (scan, extra, self.map_points() if self.map_points else None)
                     if q is not None and len(q)]
             pts = np.vstack(near) if near else None
-            now = time.monotonic()
-            esc = self._edge[0] if now < self._edge[1] else sweep_escape(pts, self.map_points() if self.map_points else None)
-            if esc is not None:
-                if now >= self._edge[1]:
-                    self._edge = (esc, now + EDGE_S)
-                if esc > 0.0 and pts is not None and blocked_ahead(pts):
-                    esc = 0.0
-                v, w = esc, 0.0
+            if not turn_clear(pts, w):
+                if turn_clear(pts, -w):
+                    w = -w                                   # the other way is free: turn that way
+                    if now < self._turn_away[1]:
+                        self._turn_away = (w, self._turn_away[1])
+                else:                                        # both ways clip something: edge clear first
+                    esc = self._edge[0] if now < self._edge[1] else sweep_escape(
+                        pts, self.map_points() if self.map_points else None)
+                    esc = 0.0 if esc is None else esc
+                    if now >= self._edge[1]:
+                        self._edge = (esc, now + EDGE_S)
+                    if esc > 0.0 and pts is not None and blocked_ahead(pts):
+                        esc = 0.0
+                    v, w = esc, 0.0
                 self.turn_blocks += 1
         self.io.cmd_vel(max(-MAX_V, min(MAX_V, v)), w)
 

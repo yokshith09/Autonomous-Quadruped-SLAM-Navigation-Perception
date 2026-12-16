@@ -194,9 +194,36 @@ def test_sweep_escape_moves_away_before_turning():
     assert sweep_escape(None, None) is None
     assert sweep_escape(np.array([[0.5, 0.0]]), None) is None                 # far: turning is safe
     assert sweep_escape(np.array([[-0.10, 0.15]]), None) == EDGE_V            # leg behind-left: edge forward
-    assert sweep_escape(np.array([[0.10, 0.15]]), None) == -EDGE_V            # leg ahead-left: edge back
+    assert sweep_escape(np.array([[0.10, 0.15]]), None) == EDGE_V             # leg ahead-left, way ahead clear: forward
     behind = np.array([[-0.2, 0.0]])
-    assert sweep_escape(np.array([[0.10, 0.15]]), behind) == EDGE_V           # map shows something behind: forward
     box = np.array([[0.10, 0.15], [0.20, 0.0]])
     assert sweep_escape(box, behind) == 0.0                                   # boxed in: do not move or turn
     assert sweep_escape(np.array([[0.09, -0.095]]), None) is None             # inside the body: self-hit, ignored
+
+
+def test_turn_clear_is_directional():
+    import numpy as np
+    from core.limo import turn_clear
+    front_left = np.array([[0.13, 0.15]])        # 0.20 m at +49 deg, like the robot run of 16 Dec
+    assert turn_clear(front_left, -0.6)          # turning right moves the body away from it
+    assert not turn_clear(front_left, +0.6)      # turning left swings the front-left corner into it
+    assert turn_clear(np.array([[0.05, -0.05]]), 0.6)   # inside the body: ignored (self-hit / old mark)
+    assert turn_clear(None, 0.6)
+
+
+def test_bumper_stop_turns_away_instead_of_freezing():
+    import numpy as np
+    from core.limo import LimoRobot
+
+    class IO:
+        def __init__(self):
+            self.sent = []
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    io = IO()
+    r = LimoRobot(io)
+    r.scan_points = lambda: np.array([[0.22, 0.05]])   # obstacle ahead, slightly left
+    r._send(0.15)
+    v, w = io.sent[-1]
+    assert v == 0.0 and w < 0.0                         # stopped and turning right, away from it
