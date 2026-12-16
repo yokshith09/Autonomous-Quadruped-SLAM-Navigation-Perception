@@ -516,6 +516,11 @@ def main(argv=None):
                             print(f"  [CAMERA] floor plane fitted: camera {depth.fit['height_m']:.3f} m above the "
                                   f"floor, tilted {depth.fit['pitch_deg']:+.1f} deg, {depth.fit['inliers']} floor "
                                   f"points, rms {depth.fit['rms_m'] * 1000:.0f} mm")
+                        elif depth.cam.rejected:
+                            print(f"  [CAMERA] floor fit REJECTED: {depth.cam.rejected['height_m']:.3f} m, "
+                                  f"{depth.cam.rejected['pitch_deg']:+.1f} deg is impossible for the mounted camera "
+                                  f"({depth.cam.mount_h:.2f} m, {depth.cam.mount_pitch:+.1f} deg); something in front "
+                                  f"of the camera or a sloped floor at the start? Using the mounted values.")
                         else:
                             print(f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
                                   f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
@@ -640,7 +645,7 @@ def main(argv=None):
             "return_started_s": round(return_started, 1) if return_started is not None else None,
             "return_mode": frontier.return_mode,
             "camera": None if depth is None else {
-                "frames_used": depth.frames, "floor_fit": depth.fit,
+                "frames_used": depth.frames, "floor_fit": depth.fit, "floor_fit_rejected": depth.cam.rejected,
                 "height_m_used": round(depth.cam.height_m, 3), "pitch_deg_used": round(depth.cam.pitch_deg, 1),
                 "obstacle_cells": int(np.count_nonzero(depth.layer.occupied()))},
             "snapshots": len(snaps),

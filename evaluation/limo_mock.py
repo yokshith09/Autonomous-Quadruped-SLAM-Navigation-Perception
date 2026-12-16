@@ -22,7 +22,7 @@ LOW_TOP = 0.18
 WALL_TOP = 1.0
 # Depth camera (stands in for the Orbbec Dabai): 160 x 100, ~67 deg wide, 0.10 m ahead of the centre, 0.15 m high,
 # tilted 10 deg down. ros2_main.py does not get these numbers; it fits the floor plane itself.
-CAM_W, CAM_H, CAM_F, CAM_X, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.10, 0.15, math.radians(10.0)
+CAM_W, CAM_H, CAM_F, CAM_X, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.10, 0.19, math.radians(2.0)   # like the real LIMO (fits 0.18-0.19 m, -2..+2 deg)
 START = (1.0, 1.0, 0.3)
 LEG = 0.04   # chair and table legs, and a person's legs: 4 cm posts, full height
 

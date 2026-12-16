@@ -12,6 +12,7 @@ tape-measured except where stated.
 | 164745 | place C/D (wall 0.39 m left of start) | "no candidate left" | 68.0 | 3.15 | 44.8 | 38.8 | clear, spin | 26 | 125.6 |
 | 164921 | place D (wall 0.41 m left of start) | "back at start" after 4 recoveries | 73.5 | 2.07 | 41.7 | 22.0 | clear, clear, spin, return | 73 | 100.6 |
 | 165055 | place E | "back at start" | 147.7 | 18.19 | 29.5 | 9.3 | none | 13 | 113.8 |
+| 170020 | place F | time over while returning | 180.0 | 11.71 | 42.3 | 84.6 | clear, spin, return x2 | 330 | 139.5 |
 
 All runs: `agent_errors` empty. No contact reported by the owner for 163003; not reported for the others.
 Run 163003: owner saw the robot stop about **1 m** from the start mark (own estimate 0.45 m); wheel odometry alone
@@ -31,7 +32,11 @@ ends 2.16 m off (computed from `trajectory.csv`).
    against the scan saved at the start before declaring home.
 5. **Control loop too slow on the robot with `--record`:** p95 90-206 ms against a 50 ms step. Earlier robot runs
    without recording: ~30 ms. Cause not proven (recording, new turn/map checks, or both).
-6. **Camera floor fit** across runs: 0.177-0.193 m height, tilt -1.7 to +2.1 deg, rms 2-11 mm (consistent).
+6. **Camera floor fit** across runs: 0.177-0.193 m height, tilt -1.7 to +2.1 deg, rms 2-11 mm (consistent),
+   except **170020: 0.288 m, +9.4 deg** (impossible for the bolted camera). From t=81 s camera obstacles sat
+   0.14-0.21 m from the robot in every direction, forward was refused (stops 14 -> 330) and the robot turned left
+   and right on the spot for 80 s. Fixed after the session: a fit more than 4 cm / 5 deg from the mounting is
+   rejected and the profile values (now 0.186 m, 0 deg, the median of the 8 good fits) are used.
 
 ## To do at home
 - Copy all run folders from the robot (`scp -r agilex@<ip>:~/agentic/runs/limo_20261216_* ...`).

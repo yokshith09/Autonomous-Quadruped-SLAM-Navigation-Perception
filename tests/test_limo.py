@@ -143,7 +143,7 @@ def _synthetic_depth(h=0.15, pitch_deg=10.0, box_x=1.0, box_half_w=0.2, box_top=
 def test_depth_camera_finds_floor_and_a_low_box_the_lidar_misses():
     from core.depth import DepthObstacles
     depth, k = _synthetic_depth()
-    cam = DepthObstacles(cam_x=0.1, height_m=0.20, pitch_deg=4.0, stride=2)   # deliberately wrong starting guess
+    cam = DepthObstacles(cam_x=0.1, height_m=0.18, pitch_deg=7.0, stride=2)   # starting guess off by 3 cm / 3 deg
     cam.set_intrinsics(k)
     fit = cam.fit_floor(depth)
     assert fit is not None and abs(fit["height_m"] - 0.15) < 0.01 and abs(fit["pitch_deg"] - 10.0) < 1.0
@@ -227,3 +227,12 @@ def test_bumper_stop_turns_away_instead_of_freezing():
     r._send(0.15)
     v, w = io.sent[-1]
     assert v == 0.0 and w < 0.0                         # stopped and turning right, away from it
+
+
+def test_floor_fit_impossible_for_the_mounting_is_rejected():
+    from core.depth import DepthObstacles
+    depth, k = _synthetic_depth()                     # true camera 0.15 m, 10 deg
+    cam = DepthObstacles(cam_x=0.1, height_m=0.15, pitch_deg=0.0, stride=2)   # profile says 0 deg: 10 deg is impossible
+    cam.set_intrinsics(k)
+    assert cam.fit_floor(depth) is None and cam.rejected is not None
+    assert abs(cam.height_m - 0.15) < 1e-9 and abs(cam.pitch_deg) < 1e-9   # profile plane kept
