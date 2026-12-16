@@ -361,7 +361,11 @@ def main(argv=None):
 
         def _on_camera(m):
             io.camera, io.camera_t = m, time.monotonic()
-        io.create_subscription(Image, args.camera_topic, _on_camera, qos_profile_sensor_data)
+        from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
+        # Reliable, newest frame only: best-effort dropped every 0.9 MB colour frame on the robot (16 Dec: "no image").
+        io.create_subscription(Image, args.camera_topic, _on_camera,
+                               QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                          history=HistoryPolicy.KEEP_LAST))
     depth = None
     if args.depth_topic:
         from rclpy.qos import qos_profile_sensor_data
