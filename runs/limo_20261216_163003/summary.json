@@ -1,0 +1,56 @@
+{
+ "run_id": "limo_20261216_163003",
+ "end_reason": "exploration complete, back at the start point",
+ "duration_s": 111.3,
+ "steps": 1271,
+ "loop_ms_p50": 56.3,
+ "loop_ms_p95": 153.0,
+ "loop_overruns": 997,
+ "stale_sensor_steps": 0,
+ "agent_errors": {},
+ "agent_error_counts": {
+  "PerceptionAgent": 0,
+  "SLAMAgent": 0,
+  "MappingAgent": 0,
+  "FrontierAgent": 0,
+  "PlanningAgent": 0,
+  "LocomotionAgent": 0,
+  "SupervisorAgent": 0
+ },
+ "final_estimate": [
+  0.413,
+  0.192,
+  -2.841
+ ],
+ "final_odometry": [
+  -1.586,
+  3.15,
+  0.494
+ ],
+ "returned_to_start": true,
+ "distance_from_start_estimate_m": 0.455,
+ "explored_pct": 27.5,
+ "free_area_m2": 62.9,
+ "loop_closures": 3,
+ "safety_stops": 51,
+ "driven_m_odometry": 11.57,
+ "visited_area_m2": 7.9,
+ "return_started_s": null,
+ "return_mode": "direct",
+ "camera": {
+  "frames_used": 620,
+  "floor_fit": {
+   "height_m": 0.183,
+   "pitch_deg": -1.7,
+   "inliers": 1069,
+   "rms_m": 0.0041
+  },
+  "height_m_used": 0.183,
+  "pitch_deg_used": -1.7,
+  "obstacle_cells": 1714
+ },
+ "snapshots": 12,
+ "recoveries": [],
+ "turns_edged_clear": 21,
+ "longest_stall_s": 12.0
+}
