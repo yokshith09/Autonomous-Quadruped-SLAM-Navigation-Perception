@@ -4,12 +4,13 @@
  "map_half_m": 8.0,
  "gyro_calibration_s": 5.0,
  "manhattan_gain": 0.0,
- "narrow_gaps": false,
+ "narrow_gaps": true,
  "clearance_m": 0.3,
  "room_sweep": true,
  "submap_keyframes": 8,
  "return_home": true,
  "camera_x_m": 0.1,
  "camera_height_m": 0.15,
- "camera_pitch_deg": 0.0
+ "camera_pitch_deg": 0.0,
+ "narrow_clearance_m": 0.25
 }

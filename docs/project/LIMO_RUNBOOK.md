@@ -54,7 +54,8 @@ python3 -m pytest -q tests              # optional (needs pytest); expect 99 pas
 ```
 ros2 launch limo_bringup limo_start.launch.py
 ```
-This starts the chassis (`/odom`, `/imu`, `/cmd_vel`) and the lidar (`/scan`). Leave it running.
+This starts the chassis (`/odom`, `/imu`, `/cmd_vel`) and the lidar (`/scan`). Leave it running. It does not start by
+itself after boot (16 Dec): without it `--check` says "No data on: scan, odom, imu".
 
 ## 5. Check the sensors (terminal 2)
 
@@ -83,19 +84,29 @@ keyboard teleop (`ros2 launch limo_bringup limon_teletop_keyboard.launch.py` in 
 
 ## 7. First autonomous run
 
-Start the camera first (another terminal): `ros2 launch astra_camera dabai.launch.py`. Without it the robot runs on the
-lidar alone and cannot see low obstacles (the terminal says `camera off` / `no floor fit`).
+Start the camera first (another terminal): `ros2 launch orbbec_camera dabai.launch.py enable_ir:=false`. The package
+is `orbbec_camera`, not `astra_camera`. `enable_ir:=false` is needed: with the IR stream on, the colour stream sends no
+frames over the robot's USB 2.0 port. The `[ERROR] Failed to set 2035` line is harmless. Without the camera the robot
+runs on the lidar alone and cannot see low obstacles (the terminal says `camera off` / `no floor fit`).
 
 ```
-python3 ros2_main.py --max-speed 0.15 --max-time 120
+python3 ros2_main.py --max-speed 0.15 --max-time 180 --record
 ```
 The robot stands still for 5 s (gyro calibration), then explores, then drives back to where it started and stops.
-Watch it; Ctrl+C or the app stops it.
+Watch it; Ctrl+C or the app stops it. `--record` also saves the raw lidar, odometry and IMU (`runs/<id>/bag/`, with
+`ros2 bag record`) so a problem can be replayed on the PC.
+
+**If it gets stuck:** when the robot has not moved 0.25 m for 10 s it prints `[RECOVERY]` lines and climbs a ladder:
+(1) forget lidar marks within 1 m in front of it and all failed targets, keep the floor it drove over free, replan;
+(2) turn once round to look again; (3) drive back to the start along its own path. Floor the robot has driven over is
+always passable for the planner. `summary.json` has `longest_stall_s` and `recoveries`.
+
+**Robot screen:** in another terminal on the robot, `DISPLAY=:0 xdg-open http://localhost:8080` opens the live page on
+the robot's own screen (a Firefox `glxtest` warning is harmless).
 
 **Live map and camera:** while the program runs, open `http://<robot-ip>:8080` in a browser on the PC (same Wi-Fi; the
 robot IP is the one used for ssh). It refreshes every second: map (green = path driven, yellow = plan), status line,
-and the camera image if the camera driver runs (`ros2 launch astra_camera dabai.launch.py` in another terminal). The
-camera is only shown, not used for mapping. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
+and the camera image if the camera driver runs (see above). Depth-camera obstacles are drawn orange. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
 
 The terminal shows `mapped .. m2`: the floor area seen as free. The `explored %` of older runs was that area as a share
 of the whole 16 x 16 m map window, not of the room, so 25 % was about 64 m2. It keeps rising while the robot stands

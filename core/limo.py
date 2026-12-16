@@ -21,6 +21,35 @@ SELF_MASK_M = 0.10 # lidar returns closer than this are the robot itself (ros2_m
 HALF_LENGTH, HALF_WIDTH = 0.161, 0.110   # LIMO Pro body 322 x 220 mm, centred on base_link
 STOP_AHEAD_M = 0.12  # forward motion is refused while anything is this close in front of the bumper
 STOP_SIDE_M = 0.04   # ... within the body width plus this on each side
+SWEEP_R = 0.21       # corners sweep a 0.195 m circle when the robot turns on the spot (+ 1.5 cm)
+EDGE_V = 0.06        # m/s used to move clear of something inside the sweep circle before turning
+EDGE_S = 2.0         # keep one edging direction this long (no back-and-forth along a wall)
+
+
+def sweep_escape(points, rear_points):
+    """Turning on the spot with something inside SWEEP_R clips it with a corner (mock 16 Dec: 35 touches on a chair leg
+    behind the robot, which the 220 deg lidar cannot see; the map still has it). Returns None when the turn is safe,
+    else the forward speed that moves away: forward when the nearest point is behind the centre, back when in front
+    (back only if the map shows nothing behind), 0.0 when neither is possible."""
+    if points is None or len(points) == 0:
+        return None
+    body = (np.abs(points[:, 0]) < HALF_LENGTH + 0.01) & (np.abs(points[:, 1]) < HALF_WIDTH + 0.01)
+    points = points[~body]   # inside the body: the robot seeing itself (or a map mark it already drove over)
+    d = np.hypot(points[:, 0], points[:, 1])
+    inside = d < SWEEP_R
+    if not np.any(inside):
+        return None
+    nearest = points[inside][np.argmin(d[inside])]
+    if nearest[0] < 0.0 and not blocked_ahead(points):
+        return EDGE_V
+    behind = rear_points is not None and len(rear_points) > 0 and bool(np.any(
+        (rear_points[:, 0] < 0.0) & (rear_points[:, 0] > -(HALF_LENGTH + STOP_AHEAD_M))
+        & (np.abs(rear_points[:, 1]) < HALF_WIDTH + STOP_SIDE_M)))
+    if nearest[0] >= 0.0 and not behind:
+        return -EDGE_V
+    if not blocked_ahead(points):
+        return EDGE_V
+    return 0.0
 
 
 def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max, yaw_offset=0.0, mask_r=None):
@@ -78,6 +107,9 @@ class LimoRobot:
         self._pts, self._pts_seq = None, -1
         self.safety_stops = 0   # control steps on which forward motion was refused (obstacle at the bumper)
         self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles, also checked by the bumper stop
+        self.map_points = None     # callable -> (N, 2) robot-frame occupied map cells near the robot, all round
+        self.turn_blocks = 0       # control steps where a turn on the spot was replaced by edging clear
+        self._edge = (0.0, -1.0)   # (speed, until monotonic time)
 
     def scan_points(self):
         s = getattr(self.io, "scan", None)
@@ -104,7 +136,25 @@ class LimoRobot:
         if v > 0.0 and (blocked_ahead(self.scan_points()) or blocked_ahead(extra)):
             v = 0.0   # hard stop; the locomotion watchdog sees no progress and turns away
             self.safety_stops += 1
+        if abs(w) > 0.05 and abs(v) < 0.02:   # turn on the spot: corners sweep SWEEP_R
+            near = [q for q in (self.scan_points(), extra, self.map_points() if self.map_points else None)
+                    if q is not None and len(q)]
+            pts = np.vstack(near) if near else None
+            now = time.monotonic()
+            esc = self._edge[0] if now < self._edge[1] else sweep_escape(pts, self.map_points() if self.map_points else None)
+            if esc is not None:
+                if now >= self._edge[1]:
+                    self._edge = (esc, now + EDGE_S)
+                if esc > 0.0 and pts is not None and blocked_ahead(pts):
+                    esc = 0.0
+                v, w = esc, 0.0
+                self.turn_blocks += 1
         self.io.cmd_vel(max(-MAX_V, min(MAX_V, v)), w)
+
+    def turn_in_place(self, w):
+        """Turn at w on the spot through the same safety checks as the agents' commands (recovery spin)."""
+        self._w, self._steered = w, True
+        self._send(0.0)
 
     def apply_gait(self, t, speed):
         self._send(V_PER_CMD * speed)

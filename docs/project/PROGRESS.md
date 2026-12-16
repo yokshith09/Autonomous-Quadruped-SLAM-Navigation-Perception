@@ -409,3 +409,28 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Simulator path: the return goal is now a reachable cell within the return radius (was the exact point); other shared
   changes are switches that default to the old behaviour.
 
+
+## 2026-12-16 - robot froze on its own path: keep moving (footprint clearing, recovery ladder, safe turns)
+
+- Real robot, driving run `runs/limo_20261216_144914` (camera on) and a camera-off run: after ~50 s every target and
+  the start were "unreachable"; the robot turned on the spot or stood still. No contact.
+- Cause (measured on the saved map): 76 obstacle cells inside the strip the robot's body had driven over; with the
+  0.30 m margin the robot could reach 1.7 m2 of 41 m2 seen free. Lidar-only cells give the same result, so not the
+  camera. Source of the false cells not proven (likely pose drift and people behind the blind 140 deg rear); no raw
+  recording existed.
+- Built (ideas from Nav2: footprint clearing, clear-costmap/spin recovery; graded inflation):
+  - floor the body drove over stays passable for the planner and the frontier reachability (`planner.PASSABLE`);
+  - `core/recovery.py`: no 0.25 m progress for 10 s -> forget lidar marks within 1 m in front (camera layer and rear
+    marks kept) and failed targets -> spin once -> return home; then starts again;
+  - margin 0.30 m, 0.25 m when no route (`narrow_clearance_m`);
+  - turn on the spot refused while the map (incl. behind) has anything inside the 0.21 m corner-sweep circle: edges
+    clear first (`core/limo.sweep_escape`); recovery spin goes through the same checks;
+  - `--record` saves /scan /odom /imu /cmd_vel /tf with ros2 bag; summary has longest_stall_s, recoveries,
+    turns_edged_clear; mock robot: `--clutter` (2 chairs, walking person), contact now uses the true 322 x 220 mm body
+    (the old 0.195 m circle counted legs beside the robot as hits).
+- Verified: replay `python -m evaluation.limo_stuck_check runs/limo_20261216_144914`: path home NONE as saved, FOUND
+  2.1 m after recovery clear. Tests 105 passed. Mock with clutter (WSL, Foxy), final code: 3 runs, 0 contacts
+  (`runs/limo_20261216_154914`, `_155126`, `_155523`); 1 of 3 back at start, 2 ran out of time 2.5-3.1 m away while
+  returning; driven 17-20 m. Before the turn check one run had 35 contacts (all turning on the spot by a chair leg).
+  Old code (68be711) on the same mock: 0 contacts but quit after 23 s having driven 2.6 m.
+- Not verified on the real robot yet.

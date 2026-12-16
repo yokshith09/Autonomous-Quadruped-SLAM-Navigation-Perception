@@ -24,6 +24,29 @@ WALL_TOP = 1.0
 # tilted 10 deg down. ros2_main.py does not get these numbers; it fits the floor plane itself.
 CAM_W, CAM_H, CAM_F, CAM_X, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.10, 0.15, math.radians(10.0)
 START = (1.0, 1.0, 0.3)
+LEG = 0.04   # chair and table legs, and a person's legs: 4 cm posts, full height
+
+
+def post(x, y, r=LEG / 2):
+    return [((x - r, y - r), (x + r, y - r)), ((x + r, y - r), (x + r, y + r)), ((x + r, y + r), (x - r, y + r)),
+            ((x - r, y + r), (x - r, y - r))]
+
+
+# --clutter: a chair (4 legs, 0.4 m apart) in each room and a person walking up and down the left room, as in the lab
+# on 16 Dec (the robot was sealed in by obstacle marks on its own path; people stood and walked around it).
+CHAIRS = [(1.8, 2.6), (5.6, 1.0)]
+
+
+def clutter_segs(t):
+    segs = []
+    for cx, cy in CHAIRS:
+        for dx in (0, 0.4):
+            for dy in (0, 0.4):
+                segs += post(cx + dx, cy + dy)
+    u = (t * 0.4) % 4.0                          # person walks 2 m each way at 0.4 m/s
+    py = 0.5 + (u if u < 2.0 else 4.0 - u)
+    segs += post(2.8, py) + post(2.8, py + 0.25)
+    return segs
 RADIUS = 0.195   # LIMO Pro half-diagonal (322 x 220 mm): any wall closer than this to the centre is a collision
 N_BEAMS = 247                     # as measured on the robot: 247 beams over -110..110 deg (rear blind)
 FOV = math.radians(220.0)
@@ -42,6 +65,30 @@ def raycast(x, y, yaw, segs):
         u = (wx * dy - wy * dx) / den
     t = np.where((np.abs(den) > 1e-12) & (t > 0) & (u >= 0) & (u <= 1), t, np.inf)
     return t.min(axis=1)
+
+
+HALF_L, HALF_W = 0.161, 0.110   # LIMO Pro body 322 x 220 mm
+
+
+def body_hits(x, y, yaw, segs):
+    """True when any segment enters the robot's rectangular body (Liang-Barsky clip in the robot frame). The old circle
+    of RADIUS counted a chair leg 0.15 m beside the robot as a collision, which the real 220 mm wide body never touches."""
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    p = segs[:, 0] - (x, y)
+    q = segs[:, 1] - (x, y)
+    px, py = p[:, 0] * c + p[:, 1] * s_, -p[:, 0] * s_ + p[:, 1] * c
+    qx, qy = q[:, 0] * c + q[:, 1] * s_, -q[:, 0] * s_ + q[:, 1] * c
+    dx, dy = qx - px, qy - py
+    t0, t1 = np.zeros(len(segs)), np.ones(len(segs))
+    ok = np.ones(len(segs), bool)
+    for pk, qk in ((-dx, px + HALF_L), (dx, HALF_L - px), (-dy, py + HALF_W), (dy, HALF_W - py)):
+        par = np.abs(pk) < 1e-12
+        ok &= ~(par & (qk < 0))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            r = np.where(par, 0.0, qk / np.where(par, 1.0, pk))
+        t0 = np.where(~par & (pk < 0), np.maximum(t0, r), t0)
+        t1 = np.where(~par & (pk > 0), np.minimum(t1, r), t1)
+    return bool(np.any(ok & (t0 <= t1)))
 
 
 def seg_dist(x, y, segs):
@@ -86,6 +133,7 @@ def main():
     ap.add_argument("--gyro-bias-deg-s", type=float, default=0.2)
     ap.add_argument("--no-low-obstacle", action="store_true", help="leave out the low box")
     ap.add_argument("--no-camera", action="store_true", help="do not publish the depth camera")
+    ap.add_argument("--clutter", action="store_true", help="add chairs and a walking person")
     args = ap.parse_args()
 
     import rclpy
@@ -97,6 +145,11 @@ def main():
     segs = np.array(WALLS, dtype=float)
     low = [] if args.no_low_obstacle else LOW
     solid = np.array(WALLS + low, dtype=float)   # what the robot can bump into
+    t_start = time.monotonic()
+
+    def tall_now():
+        extra = clutter_segs(time.monotonic() - t_start) if args.clutter else []
+        return np.array(WALLS + extra, dtype=float), np.array(WALLS + low + extra, dtype=float)
     rng = np.random.default_rng(0)
 
     class Mock(Node):
@@ -130,10 +183,12 @@ def main():
                 self.v = self.w = 0.0   # like a real base: stop when commands stop
             nyaw = self.yaw + self.w * dt
             nx, ny = self.x + self.v * dt * math.cos(nyaw), self.y + self.v * dt * math.sin(nyaw)
-            hit = seg_dist(nx, ny, solid) < RADIUS
+            tall, solid_now = tall_now()
+            hit = body_hits(nx, ny, nyaw, solid_now)
             if hit and not self.in_contact:
                 self.collisions += 1
-                self.get_logger().warn(f"COLLISION at ({nx:.2f}, {ny:.2f})")
+                self.get_logger().warn(f"COLLISION at ({nx:.2f}, {ny:.2f}), heading {math.degrees(nyaw):+.0f} deg, "
+                                       f"v {self.v:+.2f} w {self.w:+.2f}")
             self.in_contact = hit
             if not hit:
                 ds = math.hypot(nx - self.x, ny - self.y) * (1 if self.v >= 0 else -1)
@@ -162,7 +217,7 @@ def main():
 
             self.n += 1
             if self.n % 2 == 0:
-                r = raycast(self.x, self.y, self.yaw, segs) + rng.normal(0, 0.01, N_BEAMS)
+                r = raycast(self.x, self.y, self.yaw, tall) + rng.normal(0, 0.01, N_BEAMS)
                 s = LaserScan()
                 s.header.stamp, s.header.frame_id = stamp, "laser_frame"
                 s.angle_min, s.angle_max = -FOV / 2, FOV / 2
@@ -171,7 +226,7 @@ def main():
                 s.ranges = [float(v) if v < RANGE_MAX else float("inf") for v in r]
                 self.p_scan.publish(s)
             if self.n % 4 == 0 and not args.no_camera:   # 5 Hz depth
-                dm = depth_image(self.x, self.y, self.yaw, WALLS, low)
+                dm = depth_image(self.x, self.y, self.yaw, [tuple(map(tuple, q)) for q in tall], low)
                 im = Image()
                 im.header.stamp, im.header.frame_id = stamp, "camera_depth_optical_frame"
                 im.height, im.width, im.encoding, im.step = CAM_H, CAM_W, "16UC1", CAM_W * 2

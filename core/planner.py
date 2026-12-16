@@ -14,6 +14,15 @@ ESCAPE_CELLS = 8   # 0.40 m: margin-free radius around the robot's own cell (cov
 CLEARANCE_KERNEL = (2 * CLEARANCE_CELLS + 1, 2 * CLEARANCE_CELLS + 1)
 NARROW_CLEARANCE_CELLS = 3   # 0.15 m: tried only when no route exists at CLEARANCE_CELLS (gaps of ~0.35 m and up)
 NARROW_GAPS = False          # main_agentic --narrow-gaps; off keeps scene-1 results reproducible
+PASSABLE = None              # bool grid of floor the robot's body has driven over (LIMO, ros2_main.py): passable even
+                             # inside the clearance margin, unless now truly occupied. None in the simulator.
+
+
+def open_driven(inflated, occ):
+    """The robot has physically driven over these cells, so the margin around nearby (often false) obstacle marks must
+    not close them. LIMO run limo_20261216_144914: the margin sealed the robot in a 1.7 m2 pocket on its own path."""
+    if PASSABLE is not None and PASSABLE.shape == inflated.shape:
+        inflated[PASSABLE & (occ == 0)] = 0
 
 
 def kernel_for(cells: int):
@@ -63,6 +72,7 @@ def a_star_search(grid, start, goal, smooth=False, clearance_cells: int = CLEARA
     traversable = cv2.morphologyEx(free, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
     
     clear_margin_near(inflated_mask, occ, *start)
+    open_driven(inflated_mask, occ)
 
     def is_inflated(x, y):
         if 0 <= x < grid.width and 0 <= y < grid.height:

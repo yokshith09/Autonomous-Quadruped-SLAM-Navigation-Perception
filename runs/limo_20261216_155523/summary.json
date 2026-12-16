@@ -1,0 +1,85 @@
+{
+ "run_id": "limo_20261216_155523",
+ "end_reason": "mission time 223 s reached while returning",
+ "duration_s": 223.0,
+ "steps": 3914,
+ "loop_ms_p50": 13.1,
+ "loop_ms_p95": 68.6,
+ "loop_overruns": 455,
+ "stale_sensor_steps": 0,
+ "agent_errors": {},
+ "agent_error_counts": {
+  "PerceptionAgent": 0,
+  "SLAMAgent": 0,
+  "MappingAgent": 0,
+  "FrontierAgent": 0,
+  "PlanningAgent": 0,
+  "LocomotionAgent": 0,
+  "SupervisorAgent": 0
+ },
+ "final_estimate": [
+  2.387,
+  0.469,
+  -2.872
+ ],
+ "final_odometry": [
+  2.748,
+  -0.504,
+  0.401
+ ],
+ "returned_to_start": false,
+ "distance_from_start_estimate_m": 2.432,
+ "explored_pct": 10.9,
+ "free_area_m2": 23.5,
+ "loop_closures": 32,
+ "safety_stops": 301,
+ "driven_m_odometry": 18.79,
+ "visited_area_m2": 9.8,
+ "return_started_s": 182.5,
+ "return_mode": "retrace",
+ "camera": {
+  "frames_used": 735,
+  "floor_fit": {
+   "height_m": 0.152,
+   "pitch_deg": 10.3,
+   "inliers": 281,
+   "rms_m": 0.0028
+  },
+  "height_m_used": 0.152,
+  "pitch_deg_used": 10.3,
+  "obstacle_cells": 985
+ },
+ "snapshots": 19,
+ "recoveries": [
+  [
+   93.4,
+   "clear"
+  ],
+  [
+   103.4,
+   "spin"
+  ],
+  [
+   168.2,
+   "clear"
+  ],
+  [
+   178.2,
+   "spin"
+  ],
+  [
+   197.2,
+   "return"
+  ],
+  [
+   207.2,
+   "clear"
+  ],
+  [
+   217.3,
+   "spin"
+  ]
+ ],
+ "turns_edged_clear": 711,
+ "longest_stall_s": 63.4
+}

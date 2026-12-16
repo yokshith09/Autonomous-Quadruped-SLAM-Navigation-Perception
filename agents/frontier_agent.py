@@ -212,6 +212,7 @@ class FrontierAgent(BaseAgent):
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells))
         inflated = cv2.dilate(occ, kernel, iterations=1)
         clear_margin_near(inflated, occ, start_gx, start_gy)  # same rule as the planner: margins do not trap the robot
+        planner.open_driven(inflated, occ)                    # same rule as the planner: driven floor stays open
 
         # Snap start outside inflation margin if robot is close to a wall
         sx, sy = start_gx, start_gy

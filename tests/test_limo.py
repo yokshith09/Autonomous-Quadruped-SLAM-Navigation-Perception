@@ -167,3 +167,36 @@ def test_camera_layer_survives_lidar_and_is_cleared_by_camera_floor():
     for _ in range(4):                               # box removed: camera now sees floor there
         layer.update(g, np.zeros((0, 2)), box)
     assert layer.apply(g) == 0
+
+
+def test_recovery_ladder_climbs_only_without_progress():
+    from core.recovery import Recovery, STALL_S, SPIN_S
+    r = Recovery()
+    assert r.step(0.0, 0, 0) is None
+    assert r.step(STALL_S - 0.1, 0.1, 0) is None                 # 0.1 m is not progress, but not stalled yet
+    assert r.step(STALL_S + 0.1, 0.1, 0) == "clear"
+    t = 2 * STALL_S + 0.2
+    assert r.step(t, 0.1, 0) == "spin" and r.fired == "spin"
+    assert r.step(t + SPIN_S - 0.1, 0.1, 0) == "spin" and r.fired is None       # still turning
+    t2 = t + SPIN_S + 0.1
+    assert r.step(t2, 0.1, 0) is None                             # manoeuvre over: fresh stall window
+    assert r.step(t2 + STALL_S + 0.1, 0.1, 0) == "return"
+    assert r.step(t2 + 2 * STALL_S + 0.2, 0.1, 0) == "clear"      # after "return" the ladder starts again
+    assert r.step(t2 + 2 * STALL_S + 1.0, 1.0, 0) is None         # progress resets the ladder
+    assert r.step(t2 + 3 * STALL_S + 1.1, 1.0, 0) == "clear"
+    q = Recovery()
+    assert q.step(0, 0, 0, active=False) is None and q.step(100, 0, 0, active=False) is None   # paused: never fires
+
+
+def test_sweep_escape_moves_away_before_turning():
+    import numpy as np
+    from core.limo import sweep_escape, EDGE_V
+    assert sweep_escape(None, None) is None
+    assert sweep_escape(np.array([[0.5, 0.0]]), None) is None                 # far: turning is safe
+    assert sweep_escape(np.array([[-0.10, 0.15]]), None) == EDGE_V            # leg behind-left: edge forward
+    assert sweep_escape(np.array([[0.10, 0.15]]), None) == -EDGE_V            # leg ahead-left: edge back
+    behind = np.array([[-0.2, 0.0]])
+    assert sweep_escape(np.array([[0.10, 0.15]]), behind) == EDGE_V           # map shows something behind: forward
+    box = np.array([[0.10, 0.15], [0.20, 0.0]])
+    assert sweep_escape(box, behind) == 0.0                                   # boxed in: do not move or turn
+    assert sweep_escape(np.array([[0.09, -0.095]]), None) is None             # inside the body: self-hit, ignored

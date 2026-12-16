@@ -28,6 +28,7 @@ from agents import (MessageBus, SLAMAgent, MappingAgent, FrontierAgent, Planning
 from agents.lidar_perception_agent import LidarPerceptionAgent
 from core import limo
 from core.depth import DepthObstacles, CameraLayer, depth_to_metres
+from core.recovery import Recovery, SPIN_W
 from core import planner as planner_module
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -120,6 +121,9 @@ def build_agents(bus, io, profile, args):
     # LIMO's half-diagonal is 0.195 m (322 x 220 mm), so it needs more.
     cells = int(round(float(profile.get("clearance_m", 0.30)) / GRID_RES))
     planner_module.CLEARANCE_CELLS = cells
+    # Graded margin: the planner tries clearance_m first and, only when no route exists, narrow_clearance_m (the LIMO's
+    # half-diagonal is 0.195 m, so 0.20 m still clears the body).
+    planner_module.NARROW_CLEARANCE_CELLS = int(round(float(profile.get("narrow_clearance_m", 0.20)) / GRID_RES))
     frontier.room_sweep = bool(profile.get("room_sweep", True))
     frontier.route = [tuple(map(float, p)) for p in profile.get("route", [])]
     frontier.route_after = float(profile.get("gyro_calibration_s", 0.0))
@@ -232,6 +236,38 @@ def measurements(robot, depth, grid, rows, driven_m, pose):
     }
 
 
+def disk_cells(grid, x, y, r_m):
+    """Index arrays of the grid cells within r_m of (x, y)."""
+    cx, cy = grid.world_to_grid(x, y)
+    r = int(math.ceil(r_m / grid.res))
+    ys, xs = np.mgrid[max(0, cy - r):min(grid.height, cy + r + 1), max(0, cx - r):min(grid.width, cx + r + 1)]
+    wx, wy = (xs + 0.5) * grid.res + grid.x_min, (ys + 0.5) * grid.res + grid.y_min
+    keep = np.hypot(wx - x, wy - y) <= r_m
+    return ys[keep], xs[keep]
+
+
+def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0):
+    """Recovery rung "clear" (Nav2's clear-costmap recovery): the floor the robot drove over is free; lidar marks within
+    radius_m IN FRONT of the robot (inside the lidar's 220 deg view, so the next scan re-measures them) are forgotten;
+    failed targets are forgiven. Marks behind the robot and the camera layer are kept: nothing re-measures them, and the
+    camera cannot see closer than ~0.25 m (mock 16 Dec: forgetting them put the robot into a low box)."""
+    grid.grid_log_odds[driven] = grid.l_min
+    ys, xs = disk_cells(grid, pose.x, pose.y, radius_m)
+    wx, wy = (xs + 0.5) * grid.res + grid.x_min, (ys + 0.5) * grid.res + grid.y_min
+    bearing = np.abs((np.arctan2(wy - pose.y, wx - pose.x) - pose.yaw + np.pi) % (2 * np.pi) - np.pi)
+    near = (grid.grid_log_odds[ys, xs] > grid.thresh_free) & (bearing < np.radians(100))
+    if depth is not None:
+        near &= ~depth.layer.occupied()[ys, xs]
+        depth.layer.L[driven & ~depth.layer.occupied()] = depth.layer.LO
+    grid.grid_log_odds[ys[near], xs[near]] = 0.0
+    from agents.spatial_memory import SpatialMemory
+    frontier.retired = SpatialMemory(bucket=frontier.retired.bucket)
+    frontier.failed_places = SpatialMemory(bucket=1.0)
+    frontier.patrol_failed = SpatialMemory(bucket=1.0)
+    frontier.committed_target = None
+    return int(np.count_nonzero(near))
+
+
 def route_agent_prints(log_path):
     """Agents' own messages go to agent_log.txt (all of them, with time); the terminal keeps the decisions and
     warnings, not the periodic statistics lines that hid them."""
@@ -311,6 +347,8 @@ def main(argv=None):
     ap.add_argument("--depth-topic", default="/camera/depth/image_raw",
                     help="depth image: obstacles below/above the lidar plane go into the map; '' = off")
     ap.add_argument("--depth-info-topic", default="/camera/depth/camera_info")
+    ap.add_argument("--record", action="store_true",
+                    help="also record /scan /odom /imu /cmd_vel /tf with 'ros2 bag record' into the run folder (for replay)")
     ap.add_argument("--snapshot-every-m", type=float, default=1.0,
                     help="save a colour photo with its map pose every this many metres driven (0 = off)")
     args = ap.parse_args(argv)
@@ -376,6 +414,33 @@ def main(argv=None):
         perception.extra_obstacles = lambda: depth.near_points_base(slam.pose_estimator.pose)
         locomotion.robot.extra_points = perception.extra_obstacles
     agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"))
+    bag = None
+    if args.record:
+        bag = subprocess.Popen(["ros2", "bag", "record", "-o", os.path.join(run_dir, "bag"), args.scan_topic,
+                                args.odom_topic, args.imu_topic, args.cmd_topic, "/tf", "/tf_static"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"  Recording raw sensor data to {os.path.join(run_dir, 'bag')}")
+    recovery = Recovery()
+    driven = np.zeros(mapping.grid.grid_log_odds.shape, bool)   # floor the robot's body has been on
+    planner_module.PASSABLE = driven   # the planner and the frontier's reachability treat it as passable
+
+    def map_points_near():
+        """Occupied map cells (lidar or camera) within 0.30 m, in the robot frame: what a turn on the spot could clip,
+        including what is behind the robot where the lidar cannot see."""
+        pz = slam.pose_estimator.pose
+        ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.30)
+        occ = mapping.grid.grid_log_odds[ys, xs] > mapping.grid.thresh_occ
+        if depth is not None:
+            occ |= depth.layer.occupied()[ys, xs]
+        if not np.any(occ):
+            return None
+        wx = (xs[occ] + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
+        wy = (ys[occ] + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
+        c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
+        return np.column_stack([wx * c + wy * s_, -wx * s_ + wy * c])
+
+    locomotion.robot.map_points = map_points_near
+    stall = {"anchor": None, "longest_s": 0.0}
     snaps = []
     status = {"run": run_id, "state": "starting"}
     info_lines = []
@@ -452,6 +517,20 @@ def main(argv=None):
                             print(f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
                                   f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
                     depth.layer.apply(mapping.grid)
+                # Footprint clearing (Nav2 obstacle layer): the robot stands here, so these cells are free. The driven strip
+                # is remembered for the recovery rung "clear".
+                pz = slam.pose_estimator.pose
+                ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.12)
+                mapping.grid.grid_log_odds[ys, xs] = np.minimum(mapping.grid.grid_log_odds[ys, xs], mapping.grid.l_min)
+                if depth is not None:
+                    depth.layer.L[ys, xs] = depth.layer.LO
+                dys, dxs = disk_cells(mapping.grid, pz.x, pz.y, 0.10)
+                driven[dys, dxs] = True
+                a = stall["anchor"]
+                if a is None or math.hypot(pz.x - a[0], pz.y - a[1]) >= 0.25:
+                    stall["anchor"] = (pz.x, pz.y, t)
+                else:
+                    stall["longest_s"] = max(stall["longest_s"], t - a[2])
                 # Keep time for the way home: start returning when the time left is what the trip back needs
                 # (straight-line distance at 60 % of the speed cap, plus 20 s), not when the clock runs out.
                 pz = slam.pose_estimator.pose
@@ -465,7 +544,21 @@ def main(argv=None):
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
                     step_agent(planning, t, errors)
-                step_agent(locomotion, t, errors)
+                act = recovery.step(t, pz.x, pz.y, active=drive and t >= calib and not getattr(frontier, "returned", False))
+                if act == "clear":
+                    n = recovery_clear(mapping.grid, depth, frontier, driven, pz)
+                    print(f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
+                          f"failed targets forgiven; replanning")
+                elif act == "return":
+                    frontier.force_return = True
+                    print("  [RECOVERY] still stuck after clear and spin: returning to the start along the "
+                          "driven path")
+                elif recovery.fired == "spin":
+                    print("  [RECOVERY] still no progress: turning once round to look again")
+                if act == "spin":
+                    locomotion.robot.turn_in_place(SPIN_W)
+                else:
+                    step_agent(locomotion, t, errors)
                 if step % 10 == 0:
                     step_agent(supervisor, t, errors)
                 p = bus.get_latest("pose/slam")
@@ -548,6 +641,9 @@ def main(argv=None):
                 "height_m_used": round(depth.cam.height_m, 3), "pitch_deg_used": round(depth.cam.pitch_deg, 1),
                 "obstacle_cells": int(np.count_nonzero(depth.layer.occupied()))},
             "snapshots": len(snaps),
+            "recoveries": recovery.log,
+            "turns_edged_clear": locomotion.robot.turn_blocks,
+            "longest_stall_s": round(stall["longest_s"], 1),
         }
         status["state"] = "finished: " + end_reason
         try:
@@ -557,9 +653,16 @@ def main(argv=None):
                     f.write("t_s,driven_m,est_x_m,est_y_m,est_yaw_rad,file\n")
                     f.writelines(",".join(map(str, r)) + "\n" for r in snaps)
             agent_log.close()
+            if bag is not None:
+                bag.send_signal(signal.SIGINT)
+                try:
+                    bag.wait(timeout=10)
+                except Exception:
+                    bag.kill()
             print(f"  [DONE] {end_reason}. Results in {run_dir}")
             print("  " + json.dumps({k: summary[k] for k in ("duration_s", "returned_to_start", "driven_m_odometry",
                                                              "free_area_m2", "visited_area_m2", "safety_stops",
+                                                             "longest_stall_s", "recoveries",
                                                              "loop_ms_p95", "agent_errors")}))
         finally:
             io.destroy_node()
