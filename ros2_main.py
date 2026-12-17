@@ -128,6 +128,10 @@ def build_agents(bus, io, profile, args):
     frontier.room_sweep = bool(profile.get("room_sweep", True))
     frontier.no_corner_cut = bool(profile.get("no_corner_cut", False))
     frontier.keep_exploring = bool(profile.get("keep_exploring", False))
+    frontier.turn_cost_m = float(profile.get("turn_cost_m", frontier.turn_cost_m))
+    far_m = profile.get("far_target_m")
+    frontier.far_m = float(far_m) if far_m is not None else None
+    frontier.far_cost_per_m = float(profile.get("far_target_cost_per_m", 0.0))
     frontier.route = [tuple(map(float, p)) for p in profile.get("route", [])]
     frontier.route_after = float(profile.get("gyro_calibration_s", 0.0))
     if profile.get("return_home", True):

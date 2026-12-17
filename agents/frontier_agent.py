@@ -118,6 +118,9 @@ class FrontierAgent(BaseAgent):
         self.no_corner_cut = False
         # LIMO: use the whole mission time (forgive failed targets once and patrol instead of ending early); default keeps simulator behaviour
         self.keep_exploring = False
+        self.turn_cost_m = DOOR_TURN_COST_M
+        self.far_m = None
+        self.far_cost_per_m = 0.0
         self._last_forgive_t = -1e9
         self._forgive_times: List[float] = []
         self.second_chances = 0
@@ -1051,11 +1054,15 @@ class FrontierAgent(BaseAgent):
                 min_vis_dist = min(math.hypot(wx - vx, wy - vy) for vx, vy in self.visited_positions)
                 score += min(min_vis_dist * 4.0, 14.0)
 
-            # 5. Turning cost, the same rule as doorways: a frontier straight behind counts DOOR_TURN_COST_M further.
+            # 5. Turning cost, the same rule as doorways: a frontier straight behind counts turn_cost_m further.
             # (A heading bonus plus reversal penalty worth ~12 m of walking made rescue run 8 walk the west strip end
             # to end and back for frontiers it had passed; turning round takes the robot a few seconds.)
             turn = abs(norm_angle(math.atan2(wy - ry, wx - rx) - r_yaw))
-            score -= 3.8 * DOOR_TURN_COST_M * turn / math.pi
+            score -= 3.8 * self.turn_cost_m * turn / math.pi
+
+            # 6. Far target penalty: a far target is only worth it when nothing nearer is left (LIMO run 153538).
+            if self.far_m is not None and geo_dist > self.far_m:
+                score -= 3.8 * self.far_cost_per_m * (geo_dist - self.far_m)
 
             if score > best_score:
                 best_score = score

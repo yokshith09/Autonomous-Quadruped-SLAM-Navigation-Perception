@@ -521,3 +521,11 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   a chair; check `ros2 topic hz /camera/depth/image_raw` before each run.
 - Seen on the robot, next: target switching across the map (10-13 m targets alternating with 1 m ones) makes it turn
   360 deg and back in free space.
+
+## 2026-12-17 (batch 6): keep going forward
+- Run 153538 alternated targets 10-13 m away (behind) with 1-2 m ones (ahead); a target straight behind cost only
+  1.5 m against a novelty bonus worth up to 14 points, so the robot turned round again and again in free space.
+- Fix (LIMO profile only; simulator defaults unchanged): `turn_cost_m` 4.0 (a target straight behind counts 4 m
+  further) and a far-target penalty (each metre beyond `far_target_m` 4.0 counts double).
+- Tests 137 pass. Mock 180 s: open 0 touches, home, 25.4 m, 12.2 m2 visited; drive-in trap 0, home, 23.8 m;
+  clutter 0 touches, home, 26.2 m, 16.1 m2 visited, longest stall 6.5 s (best mock results so far).

@@ -871,3 +871,38 @@ def test_limo_profile_narrow_clearance():
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
     assert cfg["narrow_clearance_m"] == 0.2
+
+
+def test_score_frontiers_prefers_ahead_with_turn_cost():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-4.0, 4.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.turn_cost_m = 4.0
+    ahead = (*grid.world_to_grid(2.0, 0.0), 10)
+    behind = (*grid.world_to_grid(-2.0, 0.0), 10)
+    assert fa._score_frontiers([(behind, 2.0), (ahead, 2.0)], 0.0, 0.0, r_yaw=0.0) == ahead
+
+
+def test_score_frontiers_far_penalty_beats_novelty_behind():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-12.0, 5.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.turn_cost_m = 4.0
+    fa.far_m = 4.0
+    fa.far_cost_per_m = 1.0
+    fa.visited_positions = [(0.0, 0.0)]
+    ahead = (*grid.world_to_grid(3.0, 0.0), 10)
+    behind = (*grid.world_to_grid(-10.0, 0.0), 20)
+    assert fa._score_frontiers([(behind, 10.0), (ahead, 3.0)], 0.0, 0.0, r_yaw=0.0) == ahead
+
+
+def test_frontier_agent_turn_and_far_defaults():
+    from agents.frontier_agent import DOOR_TURN_COST_M, FrontierAgent
+    fa = FrontierAgent(MessageBus())
+    assert fa.turn_cost_m == DOOR_TURN_COST_M
+    assert fa.far_m is None
+    assert fa.far_cost_per_m == 0.0
