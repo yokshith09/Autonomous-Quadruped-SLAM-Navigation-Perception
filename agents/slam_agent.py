@@ -26,6 +26,7 @@ class SLAMAgent(BaseAgent):
         self.gyro_bias = 0.0           # rad/s, estimated while the robot stands still (CALIBRATE)
         self._gyro_cal_sum, self._gyro_cal_t, self._gyro_last_t, self._gyro_cal_start = 0.0, 0.0, None, None
         self.tipped = False  # set from the locomotion state: robot tipped over
+        self.zupt = False    # on in ros2_main for the LIMO; off keeps simulator results reproducible
 
     def initialize(self) -> bool:
         self.bus.subscribe("sensor/scan", self.on_scan)
@@ -95,8 +96,9 @@ class SLAMAgent(BaseAgent):
             # Run Point-to-Line Metric ICP with kinematic odometry & gyro prior + loop closure PGO
             self.pose_estimator.loop_manager.current_thumb = self.latest_thumb
             prev_closures = len(self.pose_estimator.loop_manager.loop_closures)
-            if self.calibrating:
-                # Zero-velocity update: the robot is standing still (gyro calibration), so position is held. Scan
+            if self.calibrating or (self.zupt and abs(self.accum_odom_dx) < 1e-4
+                                    and abs(self.accum_odom_dy) < 1e-4 and abs(self.accum_odom_dyaw) < 1e-3):
+                # Zero-velocity update: the robot is standing still (gyro calibration or ZUPT), so position is held. Scan
                 # matching against itself only adds jitter: rescue run 7 drifted 15 cm in 30 s of standing still.
                 # Heading still follows the gyro (the body settles in the first seconds).
                 p = self.pose_estimator.pose

@@ -99,6 +99,7 @@ def build_agents(bus, io, profile, args):
     h = float(profile.get("map_half_m", 8.0))
     perception = LidarPerceptionAgent(bus, io, yaw_offset=math.radians(args.lidar_yaw_offset_deg))
     slam = SLAMAgent(bus, initial_x=0.0, initial_y=0.0, initial_yaw=0.0)
+    slam.zupt = True
     est = slam.pose_estimator
     for key, attr, cast in (("manhattan_gain", "manhattan_gain", float),
                             ("submap_keyframes", "submap_keyframes", int),
@@ -623,7 +624,7 @@ def main(argv=None):
                     log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
                 if act == "spin":
                     locomotion.robot.turn_in_place(SPIN_W)
-                    locomotion.state_str = "RECOVERY_SPIN"
+                    locomotion.publish_odometry_only(t)
                 else:
                     step_agent(locomotion, t, errors)
                 if step % 10 == 0:

@@ -707,3 +707,96 @@ def test_camera_layer_continuous_views_expire():
     layer.update(g, np.zeros((0, 2)), box, t=131.0)
     assert layer.occupied()[gy, gx]
     assert layer.expire(131.0, 30.0) == 1 and not layer.occupied()[gy, gx] and layer.L[gy, gx] == 0.0
+
+
+def test_publish_odometry_only_feeds_actuation_during_spin():
+    from agents import LocomotionAgent
+
+    class FakeRobot:
+        def get_odometry_imu_delta(self, dt, speed):
+            return 0.0, 0.05
+
+    bus = MessageBus()
+    acts = []
+    bus.subscribe("control/actuation", acts.append)
+    loco = LocomotionAgent(bus, robot_driver=FakeRobot())
+    loco.publish_odometry_only(1.0)
+    loco.publish_odometry_only(1.05)
+    assert len(acts) == 2
+    assert all(a.gyro_dyaw == 0.05 and a.state_str == "RECOVERY_SPIN" for a in acts)
+    assert loco.state_str == "RECOVERY_SPIN"
+
+
+def test_backoff_near_start_picks_farthest_visited_point_within_3m():
+    from agents import FrontierAgent
+    from agents.bus import PoseMsg
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-1.0, 5.0, -1.0, 1.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    bus = MessageBus()
+    targets = []
+    bus.subscribe("frontier/target", targets.append)
+    fa = FrontierAgent(bus, grid_ref=grid)
+    fa.keep_exploring = True
+    fa.temp_return = True
+    fa.force_return = False
+    fa.return_point = (0.0, 0.0)
+    fa.return_radius = 0.50
+    fa.on_pose(PoseMsg(timestamp=1.0, x=0.2, y=0.0, yaw=0.0))
+    fa.visited_positions = [(0.7, 0.0), (1.7, 0.0), (2.7, 0.0), (4.2, 0.0)]
+    tgt = fa.select_frontier(1.0)
+    assert tgt is not None
+    assert fa.temp_return is True
+    assert abs(tgt.target_wx - 2.7) < 0.06 and abs(tgt.target_wy) < 0.06
+    assert len(targets) == 1 and targets[0] == tgt
+    tgt2 = fa.select_frontier(2.0)
+    assert tgt2 is not None and (tgt2.target_gx, tgt2.target_gy) == (tgt.target_gx, tgt.target_gy)
+
+
+def test_backoff_near_start_clears_temp_return_when_no_candidate():
+    from agents import FrontierAgent
+    from agents.bus import PoseMsg
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-1.0, 5.0, -1.0, 1.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.keep_exploring = True
+    fa.temp_return = True
+    fa.force_return = False
+    fa.return_point = (0.0, 0.0)
+    fa.return_radius = 0.50
+    fa.on_pose(PoseMsg(timestamp=1.0, x=0.2, y=0.0, yaw=0.0))
+    fa.visited_positions = [(0.7, 0.0), (4.2, 0.0)]
+    tgt = fa.select_frontier(1.0)
+    assert tgt is None
+    assert fa.temp_return is False and fa.returned is False
+
+
+def test_slam_zupt_holds_pose_when_still():
+    from agents import SLAMAgent
+    from agents.bus import ScanMsg
+    bus = MessageBus()
+    slam = SLAMAgent(bus, initial_x=1.0, initial_y=2.0, initial_yaw=0.3)
+    slam.zupt = True
+    slam.accum_odom_dx = 0.0
+    slam.accum_odom_dy = 0.0
+    slam.accum_odom_dyaw = 0.0
+    slam.on_scan(ScanMsg(timestamp=1.0, points_2d=np.array([[2.0, 0.0], [2.0, 0.5], [1.5, 1.0]])))
+
+    called = [0]
+    orig_update = slam.pose_estimator.update
+
+    def boom(*a, **k):
+        called[0] += 1
+        raise RuntimeError("pose_estimator.update should not be called")
+
+    slam.pose_estimator.update = boom
+    slam.step(1.0)
+    p = slam.pose_estimator.pose
+    assert called[0] == 0 and slam.error_count == 0
+    assert abs(p.x - 1.0) < 1e-9 and abs(p.y - 2.0) < 1e-9 and abs(p.yaw - 0.3) < 1e-9
+
+    slam.zupt = False
+    slam.pose_estimator.update = lambda *a, **k: (called.__setitem__(0, called[0] + 1), orig_update(*a, **k))[1]
+    slam.step(1.1)
+    assert called[0] == 1 and slam.error_count == 0

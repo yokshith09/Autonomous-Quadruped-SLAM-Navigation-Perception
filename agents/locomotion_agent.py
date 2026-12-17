@@ -135,6 +135,29 @@ class LocomotionAgent(BaseAgent):
     def on_scan(self, scan_msg: ScanMsg):
         self.latest_scan = scan_msg
 
+    def publish_odometry_only(self, current_time: float, state_str: str = "RECOVERY_SPIN") -> None:
+        """Publish wheel/IMU deltas without driving the legs so SLAM tracks gyro turns during external spins."""
+        if self.robot is None:
+            return
+        dt_step = max(0.01, current_time - getattr(self, "_prev_cmd_time", current_time - 0.05))
+        self._prev_cmd_time = current_time
+        try:
+            d_fwd, dyaw = self.robot.get_odometry_imu_delta(dt_step, 0.0)
+        except Exception as e:
+            self.handle_error(e)
+            d_fwd, dyaw = 0.0, 0.0
+        self.state_str = state_str
+        self.bus.publish("control/actuation", ActuationMsg(
+            timestamp=current_time,
+            joint_targets={},
+            heading_error=0.0,
+            speed=0.0,
+            state_str=state_str,
+            odom_forward=d_fwd,
+            odom_lateral=0.0,
+            gyro_dyaw=dyaw,
+        ))
+
     def step(self, current_time: float) -> None:
         if self.latest_pose is None:
             return

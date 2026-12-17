@@ -112,6 +112,7 @@ class FrontierAgent(BaseAgent):
         self.force_return = False       # set by the caller when the mission time left is needed for the way home
         # Temporary backoff toward return_point on recovery "return" (LIMO runs 164553/164921 ended early on force_return)
         self.temp_return = False
+        self.backoff_target = None
         self.return_mode = None         # "direct" or "retrace" (back along the breadcrumbs) once returning
         # Match A* (planner.py): disallow diagonal corner cuts between blocked cells (runs 164745/164921: 8/8 failed)
         self.no_corner_cut = False
@@ -361,6 +362,8 @@ class FrontierAgent(BaseAgent):
         of standing idle the robot patrols: it walks to the reachable place it has not seen for longest, which
         re-checks the map for new frontiers (exploration resumes on its own when one appears) and retraces the route
         for loop closures (Zhang et al., arXiv 2503.17005). Returns None only when patrolling is off."""
+        if not self.temp_return:
+            self.backoff_target = None
         if self.keep_exploring and not self.force_return and not self.temp_return:
             has_blacklist = (self.retired.count > 0 or self.failed_places.count > 0
                              or self.patrol_failed.count > 0)
@@ -385,10 +388,36 @@ class FrontierAgent(BaseAgent):
         self.committed_target = None
         if self.return_point is not None and (not self.keep_exploring or self.force_return or self.temp_return):
             # Return to the start point (or the point given in the scene profile) and stop there.
+            if self.backoff_target is not None and self.temp_return and not self.force_return and self.keep_exploring:
+                # Keep driving to the chosen backoff breadcrumb until ros2_main clears temp_return.
+                gx, gy = self.backoff_target
+                bwx, bwy = self.grid.grid_to_world(gx, gy)
+                msg = FrontierTargetMsg(timestamp=current_time, target_gx=gx, target_gy=gy, target_wx=bwx,
+                                        target_wy=bwy, room_id=-1, area=0, is_doorway=False)
+                self.bus.publish("frontier/target", msg)
+                return msg
             wx, wy = self.return_point
             if self.returned or math.hypot(wx - rx, wy - ry) < self.return_radius:
                 if not self.returned:
                     if self.temp_return and not self.force_return and self.keep_exploring:
+                        best_d, best_cell = -1.0, None
+                        if dist_map is not None:
+                            for bx, by in self.visited_positions:
+                                d = math.hypot(bx - rx, by - ry)
+                                if 1.0 <= d <= 3.0 and d > best_d:
+                                    bgx, bgy = self.grid.world_to_grid(bx, by)
+                                    d_b, b_cell = self._query_geodesic_dist(dist_map, bgx, bgy, search_radius=4)
+                                    if np.isfinite(d_b):
+                                        best_d, best_cell = d, b_cell
+                        if best_cell is not None:
+                            self.backoff_target = best_cell
+                            gx, gy = best_cell
+                            bwx, bwy = self.grid.grid_to_world(gx, gy)
+                            print(f"  [FRONTIER] Stuck near the start: backing off to ({bwx:.2f}, {bwy:.2f}) along the driven path.")
+                            msg = FrontierTargetMsg(timestamp=current_time, target_gx=gx, target_gy=gy,
+                                                    target_wx=bwx, target_wy=bwy, room_id=-1, area=0, is_doorway=False)
+                            self.bus.publish("frontier/target", msg)
+                            return msg
                         self.temp_return = False
                         print("  [FRONTIER] Back near the start after being stuck: exploring again.")
                     else:
@@ -494,6 +523,8 @@ class FrontierAgent(BaseAgent):
         clear_of_unknown = cv2.distanceTransform(known, cv2.DIST_L2, 3) * self.grid.res >= STANDOFF_M
         view_map = np.where(clear_of_unknown, dist_map, np.inf).astype(np.float32)
         standoff_cells = int(math.ceil(STANDOFF_M / self.grid.res))
+        if not self.temp_return:
+            self.backoff_target = None
         if (self.force_return or self.temp_return) and self.return_point is not None:
             reason = ("Exploration time used up (time kept back for the way home)." if self.force_return
                       else "Stuck: backing off along the way home.")

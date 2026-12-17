@@ -483,3 +483,18 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   fixed by the re-view rule. Clutter with a walking person: 2 touches while driving, not home (open: moving people).
   Trap: the reverse escape was not exercised in the mock (robot pinned only where the floor behind was never seen, so
   it correctly did not reverse). Not tested on the robot.
+
+## 2026-12-17 (batch 3): robot run limo_20261217_142717 and three fixes
+- Run 142717 (f38907c, 180 s): no touches, 9.8 m driven, home by its own estimate; back-and-forth U-turns. Camera
+  snapshots show the cause: the robot was in a ~1 m aisle between a desk row and a chair row, and the only exit was
+  where a person stood. The orange camera marks are real legs and chair bases (lidar-only map would open 16.6 m2 at
+  15 cm clearance, but that floor is under the desks), so the clearance was NOT shrunk.
+- An outside review (Antigravity, on 1d25cfd) was checked against the code: 3 points valid, 2 already fixed in batch 2,
+  1 minor (skipped).
+- Fixes: (1) the recovery spin now feeds gyro/odometry to SLAM (`LocomotionAgent.publish_odometry_only`); (2) a recovery
+  back-off when stuck within 0.5 m of the start now drives to a driven breadcrumb 1-3 m away (in run 142717 it was
+  cancelled at once); (3) zero-velocity update: SLAM holds the position when wheels and gyro report no motion (LIMO only,
+  `SLAMAgent.zupt`, off in the simulator).
+- Tests 128 pass. Mock 180 s: open 0 touches, home, 23.3 m; drive-in trap 0 touches, home, 23.3 m (batch 2: 9.5 m, not
+  home); start inside the closed trap 0 touches, 0 m (no way out, as designed); clutter 5 touches, the first at v = 0
+  (the walking person; moving people still open).
