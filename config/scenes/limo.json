@@ -14,6 +14,7 @@
  "camera_x_m": 0.1,
  "camera_height_m": 0.186,
  "camera_pitch_deg": 0.0,
+ "camera_mark_ttl_s": 30,
  "narrow_clearance_m": 0.25,
  "camera_note": "height and tilt: median of 8 floor fits on the robot, 16 Dec 2026 (0.177-0.193 m, -1.7..+2.1 deg); a start fit more than 4 cm / 5 deg away is rejected"
 }

@@ -466,3 +466,20 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   open: 69 s, 10.4 m, 8.0 m2 -> 148 s, 21.1 m, 8.7 m2, home; clutter (after only): 151 s, 22.2 m, home, 1 touch
   (mock person walked into the stopped robot). Before: all ended "none reachable" at 65-78 s.
 - Open: getting home reliably after a long run (wall 0.25 m case), batches 2-4. Not tested on the robot yet.
+
+## 2026-12-17 (later) - batch 2: escape when pinned, camera marks that expire only when re-viewed
+
+- Robot run `runs/limo_20261217_131439` (batch 1 code, start 0.41 m from a wall): drove 3.3 m in 143 s, pinned with
+  something 0.13-0.15 m at its left and ahead; every turn and forward refused, reversing disabled; touched a chair;
+  map: pocket closed by camera-layer marks that never expire.
+- Built (Antigravity wrote the code from specs batch2/2b/2c; two Claude review rounds found 6 issues, all fixed):
+  safe reverse when pinned (only along floor the robot drove over with no lidar/camera mark, 0.05 m/s, max 0.30 m per
+  escape, 1.0 m per 60 s, re-armed only by 0.30 m real forward travel or a 45 deg net turn); camera marks expire only
+  after the camera kept looking at the place for 30 s without seeing it (marks out of view are kept); recovery
+  "clear" forgets stale camera marks ahead but never within 0.30 m; near targets that just failed are skipped; at
+  most 3 second chances per 60 s. Mock: `--trap`, `--trap-drive-in`; parallel mock script (separate ROS domains).
+- Verified: tests 124 passed. Mock 180 s, final code: open / wall 0.30 / wall 0.25: 0 touches, all home, 21-24 m
+  driven, longest stall 6-9 s. Batch 2a (time-only camera expiry) had 20 touches with the low box in the open run;
+  fixed by the re-view rule. Clutter with a walking person: 2 touches while driving, not home (open: moving people).
+  Trap: the reverse escape was not exercised in the mock (robot pinned only where the floor behind was never seen, so
+  it correctly did not reverse). Not tested on the robot.

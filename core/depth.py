@@ -126,8 +126,12 @@ class CameraLayer:
 
     def __init__(self, shape):
         self.L = np.zeros(shape, np.float32)
+        self.last_seen = np.full(shape, -1e9, np.float32)
+        self.last_in_view = np.full(shape, -1e9, np.float32)
+        self.first_view_since_seen = np.full(shape, 1e9, np.float32)
 
-    def update(self, grid, obstacle_w, floor_w):
+    def update(self, grid, obstacle_w, floor_w, t=0.0):
+        fv = self.first_view_since_seen.reshape(-1)
         for pts, delta in ((floor_w, self.MISS), (obstacle_w, self.HIT)):
             if len(pts) == 0:
                 continue
@@ -137,6 +141,26 @@ class CameraLayer:
             cells = np.unique(gy[ok] * grid.width + gx[ok])   # one update per cell per frame
             flat = self.L.reshape(-1)
             flat[cells] = np.clip(flat[cells] + delta, self.LO, self.HI)
+            self.last_in_view.reshape(-1)[cells] = t
+            if delta > 0:
+                self.last_seen.reshape(-1)[cells] = t
+                fv[cells] = 1e9
+            else:
+                # Start the clear-view clock on the first view after the obstacle disappeared so one late view cannot expire it.
+                need = fv[cells] == 1e9
+                fv[cells[need]] = t
+
+    def expire(self, t, ttl_s, keep_mask=None):
+        """Forget camera marks only when the camera kept looking there for ttl_s without re-seeing the obstacle;
+        cells never re-viewed keep their marks because the robot may have turned away."""
+        since = np.maximum(self.last_seen, self.first_view_since_seen)
+        drop = (self.L >= self.OCC) & ((self.last_in_view - since) > ttl_s)
+        if keep_mask is not None:
+            drop &= ~keep_mask
+        n = int(np.count_nonzero(drop))
+        if n:
+            self.L[drop] = 0.0
+        return n
 
     def occupied(self):
         return self.L >= self.OCC

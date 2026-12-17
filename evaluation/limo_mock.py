@@ -134,6 +134,10 @@ def main():
     ap.add_argument("--no-low-obstacle", action="store_true", help="leave out the low box")
     ap.add_argument("--no-camera", action="store_true", help="do not publish the depth camera")
     ap.add_argument("--clutter", action="store_true", help="add chairs and a walking person")
+    ap.add_argument("--trap", action="store_true",
+                    help="pocket like robot run limo_20261217_131439: start 1.0,1.0 facing +x with a wall 0.04 m from "
+                         "the left side and a block 0.13 m ahead of the bumper; the way out is backwards")
+    ap.add_argument("--trap-drive-in", action="store_true", help="with --trap: start 0.70 m back (clear of the walls), facing the pocket")
     ap.add_argument("--start", default=None, help="start pose x,y,yaw_deg (default 1.0,1.0,17); e.g. 0.35,1.0,90 puts "
                     "the robot 0.35 m from the left wall, like the robot runs 164553/164745/164921 that failed early")
     args = ap.parse_args()
@@ -146,6 +150,10 @@ def main():
 
     segs = np.array(WALLS, dtype=float)
     low = [] if args.no_low_obstacle else LOW
+    if args.trap:
+        WALLS.extend([((0.55, 1.15), (1.45, 1.15)),                                   # left wall, 0.04 m from the body
+                      ((1.26, 0.75), (1.26, 1.15)), ((1.26, 0.75), (1.45, 0.75)),     # block 0.10 m ahead of the bumper
+                      ((1.45, 0.75), (1.45, 1.15))])
     solid = np.array(WALLS + low, dtype=float)   # what the robot can bump into
     t_start = time.monotonic()
 
@@ -158,6 +166,10 @@ def main():
         def __init__(self):
             super().__init__("limo_mock")
             self.x, self.y, self.yaw = START
+            if args.trap:
+                self.x, self.y, self.yaw = 1.0, 1.0, 0.0   # inside the pocket; behind it is never-seen floor
+            if args.trap_drive_in:
+                self.x, self.y, self.yaw = 0.30, 1.0, 0.0  # 0.70 m back, clear of the pocket walls, facing in
             if args.start:
                 sx, sy, syaw = (float(v) for v in args.start.split(","))
                 self.x, self.y, self.yaw = sx, sy, math.radians(syaw)

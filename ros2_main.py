@@ -164,6 +164,7 @@ class DepthInput:
         self.grid = grid
         self.msg, self.seq, self.done_seq = None, 0, 0
         self.frames = 0
+        self.last_frame_t = -1e9
         self.fit = None                 # floor fit result (camera height and tilt measured at start)
         self.last_obstacles = 0         # obstacle pixels (sampled) in the last frame
         self._near = (None, -1)
@@ -176,7 +177,7 @@ class DepthInput:
         if self.cam.K is None:
             self.cam.set_intrinsics(list(m.k))
 
-    def step(self, pose, calibrating):
+    def step(self, pose, calibrating, t=0.0):
         """Process the newest frame once. While the robot stands still at the start, fit the floor plane."""
         if self.msg is None or self.seq == self.done_seq or self.cam.K is None:
             return False
@@ -195,7 +196,8 @@ class DepthInput:
         self.last_obstacles = len(obs)
         c, s = math.cos(pose.yaw), math.sin(pose.yaw)
         to_w = lambda q: np.column_stack([c * q[:, 0] - s * q[:, 1] + pose.x, s * q[:, 0] + c * q[:, 1] + pose.y])
-        self.layer.update(self.grid, to_w(obs), to_w(floor))
+        self.layer.update(self.grid, to_w(obs), to_w(floor), t=t)
+        self.last_frame_t = t
         return True
 
     def near_points_base(self, pose, radius_m=1.2):
@@ -248,17 +250,23 @@ def disk_cells(grid, x, y, r_m):
     return ys[keep], xs[keep]
 
 
-def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0):
+def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0, t=None):
     """Recovery rung "clear" (Nav2's clear-costmap recovery): the floor the robot drove over is free; lidar marks within
     radius_m IN FRONT of the robot (inside the lidar's 220 deg view, so the next scan re-measures them) are forgotten;
-    failed targets are forgiven. Marks behind the robot and the camera layer are kept: nothing re-measures them, and the
-    camera cannot see closer than ~0.25 m (mock 16 Dec: forgetting them put the robot into a low box)."""
+    failed targets are forgiven. Camera marks older than 5 s in front (0.30..radius_m) are also forgotten (run
+    limo_20261217_131439: permanent camera marks kept pockets closed); marks within 0.30 m are below the camera's
+    0.25 m minimum range + body so they cannot be re-seen and stay, along with recent or rear marks."""
     grid.grid_log_odds[driven] = grid.l_min
     ys, xs = disk_cells(grid, pose.x, pose.y, radius_m)
     wx, wy = (xs + 0.5) * grid.res + grid.x_min, (ys + 0.5) * grid.res + grid.y_min
     bearing = np.abs((np.arctan2(wy - pose.y, wx - pose.x) - pose.yaw + np.pi) % (2 * np.pi) - np.pi)
     near = (grid.grid_log_odds[ys, xs] > grid.thresh_free) & (bearing < np.radians(100))
     if depth is not None:
+        if t is not None:
+            dist = np.hypot(wx - pose.x, wy - pose.y)
+            stale_front = (depth.layer.occupied()[ys, xs] & (bearing < np.radians(100))
+                           & (dist > 0.30) & ((t - depth.layer.last_seen[ys, xs]) > 5.0))
+            depth.layer.L[ys[stale_front], xs[stale_front]] = 0.0
         near &= ~depth.layer.occupied()[ys, xs]
         depth.layer.L[driven & ~depth.layer.occupied()] = depth.layer.LO
     grid.grid_log_odds[ys[near], xs[near]] = 0.0
@@ -453,6 +461,29 @@ def main(argv=None):
         return np.column_stack([bx[occ], by[occ]])
 
     locomotion.robot.map_points = map_points_near
+
+    def rear_clear_now():
+        """True when the strip 0.10..0.35 m behind the robot (body width + 0.04 m each side) is driven floor with no
+        occupied cell in the lidar grid or camera layer (run limo_20261217_131439)."""
+        pz = slam.pose_estimator.pose
+        ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.42)
+        if len(xs) == 0:
+            return False
+        wx = (xs + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
+        wy = (ys + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
+        c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
+        bx, by = wx * c + wy * s_, -wx * s_ + wy * c
+        in_len = (bx >= -0.35) & (bx <= -0.10)
+        core = in_len & (np.abs(by) <= 0.08)
+        strip = in_len & (np.abs(by) <= limo.HALF_WIDTH + 0.04)
+        if not np.any(core) or not np.all(driven[ys[core], xs[core]]):
+            return False
+        occ = mapping.grid.grid_log_odds[ys[strip], xs[strip]] > mapping.grid.thresh_occ
+        if depth is not None:
+            occ |= depth.layer.occupied()[ys[strip], xs[strip]]
+        return not bool(np.any(occ))
+
+    locomotion.robot.rear_clear = rear_clear_now
     stall = {"anchor": None, "longest_s": 0.0}
     snaps = []
     status = {"run": run_id, "state": "starting"}
@@ -482,6 +513,8 @@ def main(argv=None):
     t0 = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
+    cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
+    last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
     snap_dir = os.path.join(run_dir, "snapshots")
     try:
@@ -515,7 +548,7 @@ def main(argv=None):
                         # Not while turning fast: a frame is a few tens of ms old, and at 0.8 rad/s that is 2-3 deg,
                         # which put camera walls beside the lidar walls (mock run limo_20261212_000330).
                         if abs(io.last_cmd[1]) <= 0.3:
-                            depth.step(slam.pose_estimator.pose, calibrating)
+                            depth.step(slam.pose_estimator.pose, calibrating, t)
                     except Exception as e:
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:
@@ -534,6 +567,14 @@ def main(argv=None):
                         else:
                             log_event(agent_log, t, f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
                                       f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
+                    # Skip expiry when no depth frame was processed recently so stale camera downtime cannot drop marks.
+                    if cam_ttl_s > 0 and t - last_cam_expire >= 1.0 and t - depth.last_frame_t <= 2.0:
+                        last_cam_expire = t
+                        pz_cam = slam.pose_estimator.pose
+                        kys, kxs = disk_cells(mapping.grid, pz_cam.x, pz_cam.y, 0.6)
+                        keep = np.zeros(depth.layer.L.shape, bool)
+                        keep[kys, kxs] = True
+                        depth.layer.expire(t, cam_ttl_s, keep_mask=keep)
                     depth.layer.apply(mapping.grid)
                 # Footprint clearing (Nav2 obstacle layer): the robot stands here, so these cells are free. The driven strip
                 # is remembered for the recovery rung "clear".
@@ -570,7 +611,7 @@ def main(argv=None):
                     step_agent(planning, t, errors)
                 act = recovery.step(t, pz.x, pz.y, active=drive and t >= calib and not getattr(frontier, "returned", False))
                 if act == "clear":
-                    n = recovery_clear(mapping.grid, depth, frontier, driven, pz)
+                    n = recovery_clear(mapping.grid, depth, frontier, driven, pz, t=t)
                     log_event(agent_log, t, f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
                               f"failed targets forgiven; replanning")
                 elif act == "return":
@@ -669,6 +710,7 @@ def main(argv=None):
             "snapshots": len(snaps),
             "recoveries": recovery.log,
             "turns_edged_clear": locomotion.robot.turn_blocks,
+            "reverse_steps": locomotion.robot.reverse_steps,
             "longest_stall_s": round(stall["longest_s"], 1),
         }
         status["state"] = "finished: " + end_reason

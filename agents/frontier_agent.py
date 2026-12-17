@@ -118,6 +118,7 @@ class FrontierAgent(BaseAgent):
         # LIMO: use the whole mission time (forgive failed targets once and patrol instead of ending early); default keeps simulator behaviour
         self.keep_exploring = False
         self._last_forgive_t = -1e9
+        self._forgive_times: List[float] = []
         self.second_chances = 0
         # Operator search route (scene profile "route"): waypoints visited in order before free exploration. Each is
         # approached through the reachable cell nearest to it (it may still be unknown); a waypoint that gets no closer
@@ -135,6 +136,7 @@ class FrontierAgent(BaseAgent):
         self._patrol_best = (float("inf"), 0.0)
         self._complete_log_t = -1e9
         self.failed_places = SpatialMemory(bucket=1.0)   # failed attempts, by place in metres
+        self.recent_failures = SpatialMemory(bucket=1.0) # timestamped failures kept across forgiveness (30 s cooldown)
         self.committed_frontier: Optional[Tuple[int, int]] = None  # raw frontier cell behind committed_target (a nav cell)
         self._raw_of: dict = {}
         self.visited_positions: List[Tuple[float, float]] = []
@@ -162,25 +164,34 @@ class FrontierAgent(BaseAgent):
         wx, wy = self.grid.grid_to_world(gx, gy)
         return self.retired.any_near("place", wx, wy, FAIL_RADIUS_M)
 
-    def _strike(self, cell, limit: int) -> None:
+    def _strike(self, cell, limit: int, t: float = 0.0) -> None:
         """Count a failed attempt at a frontier; after `limit` failures within FAIL_RADIUS_M the place is retired.
         By place, not by cell: in rubble the frontier point beside an unreachable gap moves 0.25-0.5 m with every map
         update, and counting per 0.3 m cell let rescue run 12 try five points of one place for 300 s."""
         if cell is None:
             return
         wx, wy = self.grid.grid_to_world(int(cell[0]), int(cell[1]))
-        self.failed_places.add("fail", wx, wy)
+        self.failed_places.add("fail", wx, wy, t=t)
+        if limit > 1:
+            self.recent_failures.add("fail", wx, wy, t=t)
         if sum(1 for _ in self.failed_places.near("fail", wx, wy, FAIL_RADIUS_M)) >= limit:
             self.retired.add("frontier", int(cell[0]), int(cell[1]))
             self.retired.add("place", wx, wy)
 
-    def _retire_committed(self, limit: int) -> None:
+    def _retire_committed(self, limit: int, t: float = 0.0) -> None:
         """One attempt is one failure, counted at the frontier (its viewpoint is within FAIL_RADIUS_M of it)."""
-        self._strike(self.committed_frontier if self.committed_frontier is not None else self.committed_target, limit)
+        self._strike(self.committed_frontier if self.committed_frontier is not None else self.committed_target, limit, t=t)
         if self.committed_target is not None:
             wx, wy = self.grid.grid_to_world(*self.committed_target)
+            if limit > 1 and self.committed_frontier is not None and self.committed_target != self.committed_frontier:
+                self.recent_failures.add("fail", wx, wy, t=t)
             if self.retired.any_near("place", wx, wy, FAIL_RADIUS_M) or self._is_blacklisted(*self.committed_target):
                 self.retired.add("frontier", int(self.committed_target[0]), int(self.committed_target[1]))
+
+    def _recently_failed_near(self, gx: int, gy: int, current_time: float, radius: float = 0.5,
+                              window_s: float = 30.0) -> bool:
+        wx, wy = self.grid.grid_to_world(int(gx), int(gy))
+        return any(current_time - it["t"] <= window_s for it in self.recent_failures.near("fail", wx, wy, radius))
 
     def _remember_explored(self, room_id: int, room_labels) -> None:
         """Keep the floor of a finished room by place, not by label: labels change when the map is re-segmented."""
@@ -305,7 +316,7 @@ class FrontierAgent(BaseAgent):
             tgx = event_msg.details.get("target_gx")
             tgy = event_msg.details.get("target_gy")
             if tgx is not None and tgy is not None:
-                self._strike((tgx, tgy), limit=2)
+                self._strike((tgx, tgy), limit=2, t=event_msg.timestamp)
             # Back off from the doorway without marking it traversed, but count the failure by place: run 11 retried one
             # doorway along the same blocked path more than 20 times because these failures were never counted.
             if self.committed_doorway is not None:
@@ -313,7 +324,7 @@ class FrontierAgent(BaseAgent):
                                          t=event_msg.timestamp)
             self.committed_doorway = None
             if self.committed_target is not None:
-                self._retire_committed(limit=2)
+                self._retire_committed(limit=2, t=event_msg.timestamp)
                 self.committed_target = None
                 print("  [FRONTIER] Cleared stalled target from watchdog alert. Re-evaluating alternatives.")
         elif event_msg.event_type == "ROOM_COMPLETED":
@@ -353,11 +364,15 @@ class FrontierAgent(BaseAgent):
         if self.keep_exploring and not self.force_return and not self.temp_return:
             has_blacklist = (self.retired.count > 0 or self.failed_places.count > 0
                              or self.patrol_failed.count > 0)
-            if has_blacklist and current_time - self._last_forgive_t >= 15.0:
+            # Run limo_20261217_131439: cap forgiveness at 3 times per 60 s so _finish falls through to patrol
+            # instead of thrashing on unreachable nearby targets every 15 s.
+            self._forgive_times = [t for t in self._forgive_times if current_time - t < 60.0]
+            if has_blacklist and current_time - self._last_forgive_t >= 15.0 and len(self._forgive_times) < 3:
                 self.retired = SpatialMemory(bucket=self.retired.bucket)
                 self.failed_places = SpatialMemory(bucket=1.0)
                 self.patrol_failed = SpatialMemory(bucket=1.0)
                 self._last_forgive_t = current_time
+                self._forgive_times.append(current_time)
                 self.second_chances += 1
                 self.committed_target = None
                 self.committed_frontier = None
@@ -605,6 +620,10 @@ class FrontierAgent(BaseAgent):
                             ang_err = abs(norm_angle(math.atan2(fwy - ry, fwx - rx) - r_yaw))
                             f_geo, f_nav = self._query_geodesic_dist(view_map, fgx, fgy, search_radius=5 + standoff_cells)
                             if ang_err <= 0.65 and np.isfinite(f_geo) and f_geo >= 0.35:
+                                if (self.keep_exploring and f_geo < 0.6
+                                        and (self._recently_failed_near(fgx, fgy, current_time)
+                                             or self._recently_failed_near(f_nav[0], f_nav[1], current_time))):
+                                    continue
                                 best_slide_d = d_shift
                                 best_slide = (f_nav[0], f_nav[1], fwx, fwy, farea, (fgx, fgy))
                     if best_slide is not None:
@@ -629,7 +648,7 @@ class FrontierAgent(BaseAgent):
                 self.visited_doorways.add(self.committed_doorway)
                 self.committed_doorway = None
             if not np.isfinite(geo_d) or stalled:
-                self._retire_committed(limit=2)
+                self._retire_committed(limit=2, t=current_time)
             self.committed_target = None
 
         # 1. Collect all REACHABLE, OBSERVABLE, non-retired candidates using Geodesic Wavefront
@@ -644,6 +663,10 @@ class FrontierAgent(BaseAgent):
             geo_dist, nav_cell = self._query_geodesic_dist(view_map, gx, gy, search_radius=6 + standoff_cells)
             if not np.isfinite(geo_dist):
                 continue  # no reachable viewpoint at a safe standoff right now -> skip!
+            if (self.keep_exploring and geo_dist < 0.6
+                    and (self._recently_failed_near(gx, gy, current_time)
+                         or self._recently_failed_near(nav_cell[0], nav_cell[1], current_time))):
+                continue  # run limo_20261217_131439: skip near targets that failed within the last 30 s
             if self._visible_unknown(nav_cell[0], nav_cell[1], gx, gy) < MIN_VISIBLE_UNKNOWN:
                 continue  # behind a wall or inside an object: nothing to see from where the robot can stand
             self._raw_of[nav_cell] = (gx, gy)
@@ -665,6 +688,10 @@ class FrontierAgent(BaseAgent):
                 if self.keep_exploring:
                     geo_dist, nav_cell = self._query_geodesic_dist(dist_map, f[0], f[1], search_radius=6)
                     if not np.isfinite(geo_dist):
+                        continue
+                    if (geo_dist < 0.6
+                            and (self._recently_failed_near(f[0], f[1], current_time)
+                                 or self._recently_failed_near(nav_cell[0], nav_cell[1], current_time))):
                         continue
                     self._raw_of[nav_cell] = (f[0], f[1])
                     candidates.append(((nav_cell[0], nav_cell[1], f[2]), geo_dist))

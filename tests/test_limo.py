@@ -314,3 +314,396 @@ def test_finish_temp_return_clears_on_arrival_without_ending_mission():
     fa.return_point = (0.0, 0.0)
     assert fa._finish(10.0, 0.1, 0.0, None, None, "Stuck: backing off along the way home.") is None
     assert not fa.temp_return and not fa.returned
+
+
+def test_pinned_robot_reverses_when_rear_clear_up_to_limit():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pts = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+
+    r0 = limo.LimoRobot(IO())
+    r0.scan_points = lambda: pts
+    r0._send(0.15)
+    assert r0.io.sent[-1] == (0.0, 0.0) and r0.reverse_steps == 0
+
+    r0.rear_clear = lambda: False
+    r0._send(0.15)
+    assert r0.io.sent[-1] == (0.0, 0.0) and r0.reverse_steps == 0
+
+    io = IO()
+    r = limo.LimoRobot(io)
+    r.scan_points = lambda: pts
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(150):
+            clock[0] += 0.05
+            r._send(0.15)
+    finally:
+        limo.time.monotonic = orig_monotonic
+    expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
+    assert r.reverse_steps == expected_steps
+    assert io.sent[0] == (-limo.REVERSE_V, 0.0)
+    assert io.sent[expected_steps - 1] == (-limo.REVERSE_V, 0.0)
+    assert io.sent[expected_steps] == (0.0, 0.0)
+    assert io.sent[-1] == (0.0, 0.0)
+
+
+def test_camera_layer_expire():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid as OccupancyGrid
+    g = OccupancyGrid(-2, 2, -2, 2, 0.05)
+    layer = CameraLayer(g.grid_log_odds.shape)
+    box = np.array([[1.0, 0.0]])
+    for _ in range(4):
+        layer.update(g, box, np.zeros((0, 2)), t=0.0)
+    gx, gy = g.world_to_grid(1.0, 0.0)
+    assert layer.occupied()[gy, gx]
+    layer.update(g, np.zeros((0, 2)), box, t=0.5)
+    layer.update(g, np.zeros((0, 2)), box, t=29.0)
+    assert layer.expire(29.0, 30.0) == 0 and layer.occupied()[gy, gx]
+    layer.update(g, np.zeros((0, 2)), box, t=31.0)
+    assert layer.occupied()[gy, gx]
+    keep = np.zeros(layer.L.shape, bool)
+    keep[gy, gx] = True
+    assert layer.expire(31.0, 30.0, keep_mask=keep) == 0 and layer.occupied()[gy, gx]
+    assert layer.expire(31.0, 30.0) == 1 and not layer.occupied()[gy, gx] and layer.L[gy, gx] == 0.0
+
+
+def test_frontier_second_chance_limit():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[10:71, 10:71] = grid.l_max
+    grid.grid_log_odds[11:70, 11:70] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.keep_exploring = True
+    dist, infl = fa._compute_geodesic_field(*grid.world_to_grid(0.0, 0.0))
+    for i, t in enumerate((0.0, 16.0, 32.0, 48.0)):
+        fa.retired.add("frontier", 20 + i, 20)
+        fa._finish(t, 0.0, 0.0, dist, infl, "No candidate left.")
+    assert fa.second_chances == 3
+    assert fa.retired.count == 1
+    assert fa.state == "MISSION_COMPLETE"
+    fa._finish(61.0, 0.0, 0.0, dist, infl, "No candidate left.")
+    assert fa.second_chances == 4 and fa.retired.count == 0
+
+
+def test_reverse_budget_requires_real_forward_progress_before_reset():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    pts = [pinned]
+    r = limo.LimoRobot(IO())
+    r.scan_points = lambda: pts[0]
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(125):
+            clock[0] += 0.05
+            r._send(0.15)
+        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # Creep 0.10 m forward (10 steps * 0.20 m/s * 0.05 s): not enough to reset reverse budget.
+        pts[0] = None
+        for _ in range(10):
+            clock[0] += 0.05
+            r._send(0.20)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # Travel 0.30 m forward (30 steps * 0.20 m/s * 0.05 s): budget resets and reverse is allowed again.
+        pts[0] = None
+        for _ in range(30):
+            clock[0] += 0.05
+            r._send(0.20)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps > expected_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
+    finally:
+        limo.time.monotonic = orig_monotonic
+
+
+def test_reverse_total_cap_per_60s_window():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    pts = [pinned]
+    r = limo.LimoRobot(IO())
+    r.scan_points = lambda: pts[0]
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(3):
+            pts[0] = pinned
+            for _ in range(125):
+                clock[0] += 0.05
+                r._send(0.15)
+            pts[0] = None
+            for _ in range(30):
+                clock[0] += 0.05
+                r._send(0.20)
+        # 0.90 m reversed so far; 4th escape stops at REVERSE_TOTAL_MAX_M (1.0 m) inside the 60 s window.
+        pts[0] = pinned
+        for _ in range(60):
+            clock[0] += 0.05
+            r._send(0.15)
+        total_steps = int(round(limo.REVERSE_TOTAL_MAX_M / (limo.REVERSE_V * 0.05)))
+        assert r.reverse_steps == total_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # Even after 0.30 m forward, still capped within 60 s.
+        pts[0] = None
+        for _ in range(30):
+            clock[0] += 0.05
+            r._send(0.20)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps == total_steps
+
+        # Once the 60 s window rolls past old entries, reversing is allowed again.
+        clock[0] += 60.1
+        r._send(0.15)
+        assert r.reverse_steps > total_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
+    finally:
+        limo.time.monotonic = orig_monotonic
+
+
+def test_rear_clear_exception_blocks_reverse():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    r = limo.LimoRobot(IO())
+    r.scan_points = lambda: pinned
+
+    def boom():
+        raise RuntimeError("rear check failed")
+
+    r.rear_clear = boom
+    r._send(0.15)
+    assert r.io.sent[-1] == (0.0, 0.0) and r.reverse_steps == 0
+
+
+def test_camera_layer_expire_only_when_reobserved():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid as OccupancyGrid
+    g = OccupancyGrid(-2, 2, -2, 2, 0.05)
+    layer = CameraLayer(g.grid_log_odds.shape)
+    unseen = np.array([[1.0, 0.0]])
+    reseen = np.array([[0.5, 0.5]])
+    for _ in range(3):
+        layer.update(g, np.vstack([unseen, reseen]), np.zeros((0, 2)), t=0.0)
+    ux, uy = g.world_to_grid(1.0, 0.0)
+    rx, ry = g.world_to_grid(0.5, 0.5)
+    assert layer.occupied()[uy, ux] and layer.occupied()[ry, rx]
+    assert layer.expire(100.0, 30.0) == 0 and layer.occupied()[uy, ux] and layer.occupied()[ry, rx]
+    layer.update(g, np.zeros((0, 2)), reseen, t=40.0)
+    assert layer.occupied()[ry, rx]
+    assert layer.expire(40.0, 30.0) == 0 and layer.occupied()[ry, rx]
+    layer.update(g, np.zeros((0, 2)), reseen, t=71.0)
+    assert layer.occupied()[ry, rx]
+    assert layer.expire(71.0, 30.0) == 1
+    assert layer.occupied()[uy, ux]
+    assert not layer.occupied()[ry, rx] and layer.L[ry, rx] == 0.0
+
+
+def test_flip_flop_turning_does_not_rearm_reverse_budget():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    pts = [pinned]
+    r = limo.LimoRobot(IO())
+    r.scan_points = lambda: pts[0]
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(125):
+            clock[0] += 0.05
+            r._send(0.15)
+        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # Left/right flip-flopping sums > 45 deg in abs(w)*dt but cancels net turn and must not re-arm.
+        pts[0] = None
+        for i in range(60):
+            clock[0] += 0.05
+            r.turn_in_place(0.6 if i % 2 == 0 else -0.6)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # A continuous net turn >= 45 deg in one direction does re-arm.
+        pts[0] = None
+        for _ in range(30):
+            clock[0] += 0.05
+            r.turn_in_place(0.6)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps > expected_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
+    finally:
+        limo.time.monotonic = orig_monotonic
+
+
+def test_edging_does_not_rearm_reverse_budget():
+    class IO:
+        def __init__(self):
+            self.sent = []
+
+        def cmd_vel(self, v, w):
+            self.sent.append((v, w))
+
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    edge_pts = np.array([[-0.10, 0.15], [-0.10, -0.15]])
+    pts = [pinned]
+    r = limo.LimoRobot(IO())
+    r.scan_points = lambda: pts[0]
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(125):
+            clock[0] += 0.05
+            r._send(0.15)
+        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+
+        # Edging at EDGE_V (0.06 m/s) for 0.36 m (> REVERSE_MAX_M) must not re-arm reversing.
+        pts[0] = edge_pts
+        for _ in range(120):
+            clock[0] += 0.05
+            r.turn_in_place(0.6)
+        assert r.io.sent[-1] == (limo.EDGE_V, 0.0)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
+    finally:
+        limo.time.monotonic = orig_monotonic
+
+
+def test_odometry_forward_distance_gates_reverse_reset():
+    io = FakeIO()
+    io.odom_pose = (0.0, 0.0, 0.0)
+    a84 = math.radians(84.0)
+    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
+    pts = [pinned]
+    r = limo.LimoRobot(io)
+    r.scan_points = lambda: pts[0]
+    r.rear_clear = lambda: True
+    clock = [100.0]
+    orig_monotonic = limo.time.monotonic
+    limo.time.monotonic = lambda: clock[0]
+    try:
+        for _ in range(125):
+            clock[0] += 0.05
+            r._send(0.15)
+        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
+        assert r.reverse_steps == expected_steps and io.sent[-1] == (0.0, 0.0)
+
+        # Wheels spinning in place (odometry unchanged) must not re-arm reversing.
+        pts[0] = None
+        for _ in range(40):
+            clock[0] += 0.05
+            r._send(0.20)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps == expected_steps and io.sent[-1] == (0.0, 0.0)
+
+        # Measured forward odometry >= REVERSE_MAX_M does re-arm.
+        pts[0] = None
+        for i in range(1, 31):
+            clock[0] += 0.05
+            io.odom_pose = (0.01 * i, 0.0, 0.0)
+            r._send(0.20)
+        pts[0] = pinned
+        for _ in range(5):
+            clock[0] += 0.05
+            r._send(0.15)
+        assert r.reverse_steps > expected_steps and io.sent[-1] == (-limo.REVERSE_V, 0.0)
+    finally:
+        limo.time.monotonic = orig_monotonic
+
+
+def test_camera_layer_single_view_after_absence_does_not_expire():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid as OccupancyGrid
+    g = OccupancyGrid(-2, 2, -2, 2, 0.05)
+    layer = CameraLayer(g.grid_log_odds.shape)
+    box = np.array([[1.0, 0.0]])
+    for _ in range(4):
+        layer.update(g, box, np.zeros((0, 2)), t=0.0)
+    gx, gy = g.world_to_grid(1.0, 0.0)
+    assert layer.occupied()[gy, gx]
+    layer.update(g, np.zeros((0, 2)), box, t=500.0)
+    assert layer.expire(500.0, 30.0) == 0 and layer.occupied()[gy, gx]
+
+
+def test_camera_layer_continuous_views_expire():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid as OccupancyGrid
+    g = OccupancyGrid(-2, 2, -2, 2, 0.05)
+    layer = CameraLayer(g.grid_log_odds.shape)
+    box = np.array([[1.0, 0.0]])
+    for _ in range(4):
+        layer.update(g, box, np.zeros((0, 2)), t=0.0)
+    gx, gy = g.world_to_grid(1.0, 0.0)
+    for t in (100.0, 110.0, 120.0, 130.0):
+        layer.update(g, np.zeros((0, 2)), box, t=t)
+        assert layer.expire(t, 30.0) == 0 and layer.occupied()[gy, gx]
+    layer.update(g, np.zeros((0, 2)), box, t=131.0)
+    assert layer.occupied()[gy, gx]
+    assert layer.expire(131.0, 30.0) == 1 and not layer.occupied()[gy, gx] and layer.L[gy, gx] == 0.0

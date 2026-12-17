@@ -4,6 +4,7 @@ Sensors come from the robot's own drivers (`ros2 launch limo_bringup limo_start.
 220 deg field of view measured on the robot), /odom (wheel odometry), /imu (HI226). Motion goes out on /cmd_vel. Nothing here reads a simulator.
 The maths is plain Python/NumPy so it can be tested without ROS; rclpy is imported only in make_io().
 """
+from collections import deque
 import math
 import time
 
@@ -24,6 +25,10 @@ STOP_SIDE_M = 0.04   # ... within the body width plus this on each side
 SWEEP_R = 0.21       # corners sweep a 0.195 m circle when the robot turns on the spot (+ 1.5 cm)
 EDGE_V = 0.06        # m/s used to move clear of something inside the sweep circle before turning
 EDGE_S = 2.0         # keep one edging direction this long (no back-and-forth along a wall)
+REVERSE_V = 0.05     # m/s used to back up along the driven path when pinned (run limo_20261217_131439)
+REVERSE_MAX_M = 0.30 # maximum reverse distance per escape before stopping
+REVERSE_TOTAL_MAX_M = 1.0  # total reverse cap within REVERSE_WINDOW_S so the robot cannot shuffle back and forth
+REVERSE_WINDOW_S = 60.0
 
 
 TURN_AWAY_W = 0.6    # rad/s used when the bumper stops forward motion and nothing asks for a turn
@@ -128,6 +133,14 @@ class LimoRobot:
         self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles, also checked by the bumper stop
         self.map_points = None     # callable -> (N, 2) robot-frame occupied map cells near the robot, all round
         self.turn_blocks = 0       # control steps where a turn on the spot was replaced by edging clear
+        self.rear_clear = None     # callable -> bool: driven strip behind the robot is clear of obstacles
+        self.reverse_steps = 0     # control steps where the robot backed up along its driven path while pinned
+        self._reverse_m = 0.0      # distance reversed in the current escape (capped at REVERSE_MAX_M)
+        self._fwd_since_rev = 0.0
+        self._turn_since_rev = 0.0
+        self._prev_rev_odom = getattr(io, "odom_pose", None)
+        self._reverse_hist = deque()   # (monotonic time, metres) reversed within REVERSE_WINDOW_S
+        self._last_send_t = None
         self._edge = (0.0, -1.0)   # (speed, until monotonic time)
         self._turn_away = (0.0, -1.0)   # (w, until monotonic time)
 
@@ -150,12 +163,17 @@ class LimoRobot:
         return err
 
     def _send(self, v):
+        v_req = v
         w = self._w if self._steered else 0.0
         self._steered = False
+        w_req = w
         now = time.monotonic()
+        dt = 0.05 if self._last_send_t is None else min(0.2, max(0.0, now - self._last_send_t))
+        self._last_send_t = now
         scan = self.scan_points()
         extra = self.extra_points() if self.extra_points is not None else None
         blocked = blocked_ahead(scan) or blocked_ahead(extra)
+        edging = False
         if now < self._turn_away[1] and blocked:     # keep turning away until the way ahead is clear
             v, w = 0.0, self._turn_away[0]
         elif v > 0.0 and blocked:
@@ -186,9 +204,59 @@ class LimoRobot:
                         self._edge = (esc, now + EDGE_S)
                     if esc > 0.0 and pts is not None and blocked_ahead(pts):
                         esc = 0.0
-                    v, w = esc, 0.0
+                    # Run limo_20261217_131439: when both turns clip and forward is blocked, back up along driven
+                    # floor instead of sitting pinned at v=0, w=0. Never reverse if rear_clear is None or False.
+                    while self._reverse_hist and now - self._reverse_hist[0][0] >= REVERSE_WINDOW_S:
+                        self._reverse_hist.popleft()
+                    rev_total = sum(m for _, m in self._reverse_hist)
+                    if (esc == 0.0 and self.rear_clear is not None
+                            and self._reverse_m < REVERSE_MAX_M - 1e-6
+                            and rev_total < REVERSE_TOTAL_MAX_M - 1e-6):
+                        try:
+                            rear_ok = bool(self.rear_clear())
+                        except Exception:
+                            rear_ok = False
+                    else:
+                        rear_ok = False
+                    if rear_ok:
+                        step_m = REVERSE_V * dt
+                        v, w = -REVERSE_V, 0.0
+                        self.reverse_steps += 1
+                        self._reverse_m += step_m
+                        self._reverse_hist.append((now, step_m))
+                        # Any reverse invalidates earlier forward/turn progress toward resetting the escape budget.
+                        self._fwd_since_rev = 0.0
+                        self._turn_since_rev = 0.0
+                    else:
+                        v, w = esc, 0.0
+                        edging = True
                 self.turn_blocks += 1
-        self.io.cmd_vel(max(-MAX_V, min(MAX_V, v)), w)
+        v_sent = max(-MAX_V, min(MAX_V, v))
+        odom = getattr(self.io, "odom_pose", None)
+        if odom is not None:
+            step_fwd = 0.0 if self._prev_rev_odom is None else max(0.0, odom_delta(self._prev_rev_odom, odom)[0])
+            self._prev_rev_odom = odom
+        else:
+            self._prev_rev_odom = None
+            step_fwd = v_sent * dt
+        # Count only accepted agent forward commands so edging escapes and bumper stops cannot re-arm reversing.
+        if v_req > 0.0 and v_sent > 0.0 and not edging and not blocked:
+            self._fwd_since_rev += step_fwd
+        if abs(w) > 0.05:
+            if abs(w_req) > 0.05 and w == w_req:
+                # Net turn in one direction only: a sign flip cancels prior progress so left/right oscillation cannot re-arm.
+                if self._turn_since_rev * w < 0.0:
+                    self._turn_since_rev = 0.0
+                self._turn_since_rev += w * dt
+            elif self._turn_since_rev * w < 0.0:
+                self._turn_since_rev = 0.0
+        # Reset the escape reverse budget only after real travel/turn away so creeping forward cannot re-arm reversing.
+        if (self._fwd_since_rev >= REVERSE_MAX_M - 1e-6
+                or abs(self._turn_since_rev) >= math.radians(45.0) - 1e-6):
+            self._reverse_m = 0.0
+            self._fwd_since_rev = 0.0
+            self._turn_since_rev = 0.0
+        self.io.cmd_vel(v_sent, w)
 
     def turn_in_place(self, w):
         """Turn at w on the spot through the same safety checks as the agents' commands (recovery spin)."""
