@@ -800,3 +800,31 @@ def test_slam_zupt_holds_pose_when_still():
     slam.pose_estimator.update = lambda *a, **k: (called.__setitem__(0, called[0] + 1), orig_update(*a, **k))[1]
     slam.step(1.1)
     assert called[0] == 1 and slam.error_count == 0
+
+
+def test_table_beside_robot_allows_straight_edging_not_turning():
+    xs = np.arange(-0.30, 0.301, 0.02)
+    table = np.column_stack([xs, np.full_like(xs, 0.14)])
+    assert not limo.turn_clear(table, +0.6)
+    assert not limo.turn_clear(table, -0.6)
+    assert limo.sweep_escape(table, None) == limo.EDGE_V
+
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    r.scan_points = lambda: table
+    r.turn_in_place(0.6)
+    v, w = io.sent[-1]
+    assert v == limo.EDGE_V and v > 0.0 and w == 0.0
+
+
+def test_table_beside_and_wall_in_front_blocks_edging():
+    xs = np.arange(-0.30, 0.301, 0.02)
+    table = np.column_stack([xs, np.full_like(xs, 0.14)])
+    ys = np.arange(-0.20, 0.201, 0.02)
+    wall = np.column_stack([np.full_like(ys, 0.22), ys])
+    assert limo.sweep_escape(np.vstack([table, wall]), None) == 0.0
+
+
+def test_clear_straight_ahead_uses_narrow_body_strip():
+    assert limo.clear_straight_ahead(np.array([[0.2, 0.125]]))
+    assert not limo.clear_straight_ahead(np.array([[0.2, 0.10]]))

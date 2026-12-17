@@ -25,6 +25,7 @@ STOP_SIDE_M = 0.04   # ... within the body width plus this on each side
 SWEEP_R = 0.21       # corners sweep a 0.195 m circle when the robot turns on the spot (+ 1.5 cm)
 EDGE_V = 0.06        # m/s used to move clear of something inside the sweep circle before turning
 EDGE_S = 2.0         # keep one edging direction this long (no back-and-forth along a wall)
+EDGE_SIDE_M = 0.01   # driving straight only needs the body width; used only for slow pinned escape (normal keeps STOP_SIDE_M)
 REVERSE_V = 0.05     # m/s used to back up along the driven path when pinned (run limo_20261217_131439)
 REVERSE_MAX_M = 0.30 # maximum reverse distance per escape before stopping
 REVERSE_TOTAL_MAX_M = 1.0  # total reverse cap within REVERSE_WINDOW_S so the robot cannot shuffle back and forth
@@ -67,11 +68,11 @@ def sweep_escape(points, rear_points):
     if not np.any(inside):
         return None
     nearest = points[inside][np.argmin(d[inside])]
-    if nearest[0] < 0.0 and not blocked_ahead(points):
+    if nearest[0] < 0.0 and clear_straight_ahead(points):
         return EDGE_V
     # No reversing: the lidar is blind behind the robot (mock 16 Dec: both remaining touches were while reversing into
     # a person walking behind it). If forward is blocked too, stand still and let the recovery ladder act.
-    if not blocked_ahead(points):
+    if clear_straight_ahead(points):
         return EDGE_V
     return 0.0
 
@@ -108,6 +109,16 @@ def blocked_ahead(points):
         return False
     x, y = points[:, 0], points[:, 1]
     return bool(np.any((x > 0.0) & (x < HALF_LENGTH + STOP_AHEAD_M) & (np.abs(y) < HALF_WIDTH + STOP_SIDE_M)))
+
+
+def clear_straight_ahead(points, side=EDGE_SIDE_M):
+    """True when the body-width strip ahead is clear; ignores self-hits inside the body so slow edging passes a side wall."""
+    if points is None or len(points) == 0:
+        return True
+    x, y = points[:, 0], points[:, 1]
+    body = (np.abs(x) < HALF_LENGTH + 0.01) & (np.abs(y) < HALF_WIDTH + 0.01)
+    ahead = (x > 0.0) & (x < HALF_LENGTH + STOP_AHEAD_M) & (np.abs(y) < HALF_WIDTH + side)
+    return not bool(np.any(~body & ahead))
 
 
 def turn_rate(current_heading, desired_heading):
@@ -202,7 +213,7 @@ class LimoRobot:
                     esc = 0.0 if esc is None else esc
                     if now >= self._edge[1]:
                         self._edge = (esc, now + EDGE_S)
-                    if esc > 0.0 and pts is not None and blocked_ahead(pts):
+                    if esc > 0.0 and pts is not None and not clear_straight_ahead(pts):
                         esc = 0.0
                     # Run limo_20261217_131439: when both turns clip and forward is blocked, back up along driven
                     # floor instead of sitting pinned at v=0, w=0. Never reverse if rear_clear is None or False.

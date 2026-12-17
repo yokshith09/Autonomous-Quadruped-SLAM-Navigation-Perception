@@ -498,3 +498,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Tests 128 pass. Mock 180 s: open 0 touches, home, 23.3 m; drive-in trap 0 touches, home, 23.3 m (batch 2: 9.5 m, not
   home); start inside the closed trap 0 touches, 0 m (no way out, as designed); clutter 5 touches, the first at v = 0
   (the walking person; moving people still open).
+
+## 2026-12-17 (batch 4): pinned beside a table end (robot run limo_20261217_145055)
+- Run 145055 (ee2783a, open space): explored well for 96 s (12.1 m, 9.0 m2 visited, no touches), then sent v=0, w=0 for
+  80 s beside a table end on its left (camera mark 0.14 m at +94 deg; owner: nothing in front, behind or right).
+  Both turns were rightly refused (a corner would hit the table), but forward edging was refused too: blocked_ahead's
+  box is the body width + 4 cm, so a table edge running BESIDE the body counted as ahead. Reverse was refused by the
+  same wide strip.
+- Fix: `clear_straight_ahead` (body width + 1 cm) for the slow pinned forward escape only; normal driving keeps 4 cm.
+- Tests 131 pass. Mock 180 s: open 0 touches, home, 23.0 m; drive-in trap 0, home, 22.1 m; clutter 3 (walking person).
+- Open: loop p95 251 ms in run 145055 (budget 50 ms).
