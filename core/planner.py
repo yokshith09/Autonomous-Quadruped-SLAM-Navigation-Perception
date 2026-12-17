@@ -44,6 +44,48 @@ def clear_margin_near(inflated, occ, sx, sy):
     inflated[y0:y1, x0:x1][near] = occ[y0:y1, x0:x1][near]
 
 
+def build_inflated_mask(grid, clearance_cells: int = CLEARANCE_CELLS, start=None):
+    """Shared obstacle-inflation mask used identically by FrontierAgent, A* and path blockage checks."""
+    occ = (grid.grid_log_odds > grid.thresh_occ).astype(np.uint8)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(clearance_cells))
+    inflated = cv2.dilate(occ, kernel, iterations=1)
+    if start is not None:
+        clear_margin_near(inflated, occ, start[0], start[1])
+    open_driven(inflated, occ)
+    return occ, inflated
+
+
+def build_traversable_mask(grid, allow_unknown: bool = False):
+    """Shared traversable free-space mask (closes 1-cell raycasting pinholes)."""
+    if allow_unknown:
+        free = (grid.grid_log_odds < grid.thresh_occ).astype(np.uint8)
+    else:
+        free = (grid.grid_log_odds <= grid.thresh_free).astype(np.uint8)
+    return cv2.morphologyEx(free, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+
+
+def snap_outside_inflation(grid, inflated_mask, cell, max_r: int = 11):
+    """Snap cell to the closest Euclidean free cell outside inflated_mask if it lies inside inflation."""
+    cx, cy = cell
+    if 0 <= cx < grid.width and 0 <= cy < grid.height and inflated_mask[cy, cx] == 0:
+        return cell
+    best_dist = float('inf')
+    alt = cell
+    for r in range(1, max_r + 1):
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                cand = (cx + dx, cy + dy)
+                if 0 <= cand[0] < grid.width and 0 <= cand[1] < grid.height:
+                    if inflated_mask[cand[1], cand[0]] == 0 and grid.is_free(*cand):
+                        d = math.hypot(dx, dy)
+                        if d < best_dist:
+                            best_dist = d
+                            alt = cand
+        if best_dist < float('inf'):
+            return alt
+    return cell
+
+
 def a_star_search(grid, start, goal, smooth=False, clearance_cells: int = CLEARANCE_CELLS, allow_unknown: bool = False):
     """
     A* search algorithm for grid path planning with obstacle clearance margin.
@@ -54,10 +96,8 @@ def a_star_search(grid, start, goal, smooth=False, clearance_cells: int = CLEARA
     if start == goal:
         return [grid.grid_to_world(*start)]
 
-    # Hard obstacle clearance for collision avoidance (CLEARANCE_CELLS)
-    occ = (grid.grid_log_odds > grid.thresh_occ).astype(np.uint8)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(clearance_cells))
-    inflated_mask = cv2.dilate(occ, kernel, iterations=1)
+    # Hard obstacle clearance for collision avoidance (shared with FrontierAgent)
+    occ, inflated_mask = build_inflated_mask(grid, clearance_cells, start=start)
     
     # Precompute soft wall clearance field using Euclidean Distance Transform (meters)
     # Allows robot to center in open spaces while seamlessly traversing tight 60cm doorways
@@ -66,54 +106,16 @@ def a_star_search(grid, start, goal, smooth=False, clearance_cells: int = CLEARA
 
     # Traversable = known free space with 1-cell raycasting pinholes closed. Large unknown regions (e.g. behind a
     # wall the camera has not seen) stay blocked, so paths cannot cut through unexplored space.
-    free = (grid.grid_log_odds <= grid.thresh_free).astype(np.uint8)
-    if allow_unknown:   # optimistic: unseen floor counts as passable (operator-route targets only, F83)
-        free = (grid.grid_log_odds < grid.thresh_occ).astype(np.uint8)
-    traversable = cv2.morphologyEx(free, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
-    
-    clear_margin_near(inflated_mask, occ, *start)
-    open_driven(inflated_mask, occ)
+    traversable = build_traversable_mask(grid, allow_unknown=allow_unknown)
 
     def is_inflated(x, y):
         if 0 <= x < grid.width and 0 <= y < grid.height:
             return inflated_mask[y, x] > 0
         return True
 
-    # If start is inside inflation margin (robot near wall), find closest non-inflated free cell
-    if is_inflated(*start):
-        best_dist = float('inf')
-        alt_start = start
-        for r in range(1, 12):
-            for dx in range(-r, r + 1):
-                for dy in range(-r, r + 1):
-                    cand = (start[0] + dx, start[1] + dy)
-                    if 0 <= cand[0] < grid.width and 0 <= cand[1] < grid.height:
-                        if not is_inflated(*cand) and grid.is_free(*cand):
-                            d = math.hypot(dx, dy)
-                            if d < best_dist:
-                                best_dist = d
-                                alt_start = cand
-            if best_dist < float('inf'):
-                start = alt_start
-                break
-
-    # If goal is inside inflation margin (frontier on wall edge), find closest non-inflated free neighbor
-    if is_inflated(*goal):
-        best_dist = float('inf')
-        alt_goal = goal
-        for r in range(1, 8):
-            for dx in range(-r, r + 1):
-                for dy in range(-r, r + 1):
-                    cand = (goal[0] + dx, goal[1] + dy)
-                    if 0 <= cand[0] < grid.width and 0 <= cand[1] < grid.height:
-                        if not is_inflated(*cand) and grid.is_free(*cand):
-                            d = math.hypot(dx, dy)
-                            if d < best_dist:
-                                best_dist = d
-                                alt_goal = cand
-            if best_dist < float('inf'):
-                goal = alt_goal
-                break
+    # If start/goal is inside inflation margin (robot/frontier near wall), snap to closest non-inflated free cell
+    start = snap_outside_inflation(grid, inflated_mask, start, max_r=11)
+    goal = snap_outside_inflation(grid, inflated_mask, goal, max_r=7)
 
     if start == goal:
         return [grid.grid_to_world(*start)]

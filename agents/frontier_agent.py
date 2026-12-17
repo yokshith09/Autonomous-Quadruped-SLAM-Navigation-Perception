@@ -217,29 +217,11 @@ class FrontierAgent(BaseAgent):
         ponytail: 8-connected BFS wavefront on 220x220 grid (<2ms); upgrade to Fast Marching Method if grid >1000x1000.
         """
         h, w = self.grid.height, self.grid.width
-        occ = (self.grid.grid_log_odds > self.grid.thresh_occ).astype(np.uint8)
         cells = planner.NARROW_CLEARANCE_CELLS if planner.NARROW_GAPS else planner.CLEARANCE_CELLS
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells))
-        inflated = cv2.dilate(occ, kernel, iterations=1)
-        clear_margin_near(inflated, occ, start_gx, start_gy)  # same rule as the planner: margins do not trap the robot
-        planner.open_driven(inflated, occ)                    # same rule as the planner: driven floor stays open
+        _, inflated = planner.build_inflated_mask(self.grid, cells, start=(start_gx, start_gy))
 
-        # Snap start outside inflation margin if robot is close to a wall
-        sx, sy = start_gx, start_gy
-        if not (0 <= sx < w and 0 <= sy < h) or inflated[sy, sx] > 0:
-            found = False
-            for r in range(1, 12):
-                for dy in range(-r, r + 1):
-                    for dx in range(-r, r + 1):
-                        nx, ny = start_gx + dx, start_gy + dy
-                        if 0 <= nx < w and 0 <= ny < h and inflated[ny, nx] == 0 and self.grid.is_free(nx, ny):
-                            sx, sy = nx, ny
-                            found = True
-                            break
-                    if found:
-                        break
-                if found:
-                    break
+        # Snap start outside inflation margin using the exact same Euclidean rule as a_star_search
+        sx, sy = planner.snap_outside_inflation(self.grid, inflated, (start_gx, start_gy), max_r=11)
 
         dist_map = np.full((h, w), np.inf, dtype=np.float32)
         if not (0 <= sx < w and 0 <= sy < h):
@@ -254,8 +236,9 @@ class FrontierAgent(BaseAgent):
             (-1, -1, diag_res), (-1, 1, diag_res), (1, -1, diag_res), (1, 1, diag_res)
         ]
 
-        # Only traverse known free space (or immediate robot footprint) outside inflated walls
-        free_mask = (self.grid.grid_log_odds <= self.grid.thresh_free) & (inflated == 0)
+        # Only traverse known free space (closing 1-cell unknown pinholes identically to A* when no_corner_cut)
+        base_free = planner.build_traversable_mask(self.grid) if self.no_corner_cut else (self.grid.grid_log_odds <= self.grid.thresh_free)
+        free_mask = base_free & (inflated == 0)
         free_mask[sy, sx] = True
 
         if _wavefront_kernel is not None:
@@ -376,32 +359,41 @@ class FrontierAgent(BaseAgent):
                     if self.temp_return and not self.force_return and self.keep_exploring:
                         self.temp_return = False
                         print("  [FRONTIER] Back near the start after being stuck: exploring again.")
+                        if dist_map is not None and inflated is not None and self.patrol:
+                            # Already near (0, 0) (e.g. tight wall start): fall through to patrol/open-floor target
+                            # instead of returning None and looping back into the same corner.
+                            pass
+                        else:
+                            return None
                     else:
                         print(f"  [FRONTIER] Back at the return point ({wx:.2f}, {wy:.2f}): mission finished.")
                         self.returned = True
-                return None
-            gx, gy = self.grid.world_to_grid(wx, wy)
-            # Aim at a reachable cell next to the return point; if none is reachable (an obstacle seen since the start,
-            # a closed gap), walk back along the robot's own breadcrumbs: the earliest one that is reachable now. Each
-            # step back makes earlier breadcrumbs reachable, so the robot retraces its route to the start.
-            d_home, cell = self._query_geodesic_dist(dist_map, gx, gy, search_radius=int(round(self.return_radius
-                                                                                              / self.grid.res)))
-            if np.isfinite(d_home):
-                gx, gy = cell
-                self.return_mode = "direct"
-            else:
-                for bx, by in self.visited_positions:
-                    bgx, bgy = self.grid.world_to_grid(bx, by)
-                    d_b, b_cell = self._query_geodesic_dist(dist_map, bgx, bgy, search_radius=4)
-                    if np.isfinite(d_b) and math.hypot(bx - rx, by - ry) > 0.5:
-                        gx, gy = b_cell
-                        wx, wy = self.grid.grid_to_world(gx, gy)
-                        break
-                self.return_mode = "retrace"
-            msg = FrontierTargetMsg(timestamp=current_time, target_gx=gx, target_gy=gy, target_wx=wx, target_wy=wy,
-                                    room_id=-1, area=0, is_doorway=False)
-            self.bus.publish("frontier/target", msg)
-            return msg
+                        return None
+                else:
+                    return None
+            if self.force_return or self.temp_return or not self.keep_exploring:
+                gx, gy = self.grid.world_to_grid(wx, wy)
+                # Aim at a reachable cell next to the return point; if none is reachable (an obstacle seen since the start,
+                # a closed gap), walk back along the robot's own breadcrumbs: the earliest one that is reachable now. Each
+                # step back makes earlier breadcrumbs reachable, so the robot retraces its route to the start.
+                d_home, cell = self._query_geodesic_dist(dist_map, gx, gy, search_radius=int(round(self.return_radius
+                                                                                                  / self.grid.res)))
+                if np.isfinite(d_home):
+                    gx, gy = cell
+                    self.return_mode = "direct"
+                else:
+                    for bx, by in self.visited_positions:
+                        bgx, bgy = self.grid.world_to_grid(bx, by)
+                        d_b, b_cell = self._query_geodesic_dist(dist_map, bgx, bgy, search_radius=4)
+                        if np.isfinite(d_b) and math.hypot(bx - rx, by - ry) > 0.5:
+                            gx, gy = b_cell
+                            wx, wy = self.grid.grid_to_world(gx, gy)
+                            break
+                    self.return_mode = "retrace"
+                msg = FrontierTargetMsg(timestamp=current_time, target_gx=gx, target_gy=gy, target_wx=wx, target_wy=wy,
+                                        room_id=-1, area=0, is_doorway=False)
+                self.bus.publish("frontier/target", msg)
+                return msg
         if not self.patrol or dist_map is None or inflated is None:
             return None
         if self.patrol_target is not None:

@@ -26,6 +26,9 @@ class SLAMAgent(BaseAgent):
         self.gyro_bias = 0.0           # rad/s, estimated while the robot stands still (CALIBRATE)
         self._gyro_cal_sum, self._gyro_cal_t, self._gyro_last_t, self._gyro_cal_start = 0.0, 0.0, None, None
         self.tipped = False  # set from the locomotion state: robot tipped over
+        self._saw_actuation = False
+        self._last_act_speed = 0.0
+        self._last_act_state = ""
 
     def initialize(self) -> bool:
         self.bus.subscribe("sensor/scan", self.on_scan)
@@ -46,8 +49,11 @@ class SLAMAgent(BaseAgent):
         self.latest_gt_pose = (pose_msg.x, pose_msg.y, pose_msg.yaw)
 
     def on_actuation(self, act_msg: ActuationMsg):
-        self.tipped = getattr(act_msg, "state_str", "") == "TIPPED"
-        self.calibrating = getattr(act_msg, "state_str", "") == "CALIBRATE"
+        self._saw_actuation = True
+        self._last_act_speed = float(getattr(act_msg, "speed", 0.0))
+        self._last_act_state = getattr(act_msg, "state_str", "")
+        self.tipped = self._last_act_state == "TIPPED"
+        self.calibrating = self._last_act_state == "CALIBRATE"
         gyro_dyaw = act_msg.gyro_dyaw
         # Stand-still gyro calibration: while the robot holds still the true turn rate is zero, so the mean gyro rate
         # is its bias (0.05 deg/s here, 15 deg per 5 min uncorrected). Scene 1's right-angle prior hid it; in rubble
@@ -95,10 +101,18 @@ class SLAMAgent(BaseAgent):
             # Run Point-to-Line Metric ICP with kinematic odometry & gyro prior + loop closure PGO
             self.pose_estimator.loop_manager.current_thumb = self.latest_thumb
             prev_closures = len(self.pose_estimator.loop_manager.loop_closures)
-            if self.calibrating:
-                # Zero-velocity update: the robot is standing still (gyro calibration), so position is held. Scan
-                # matching against itself only adds jitter: rescue run 7 drifted 15 cm in 30 s of standing still.
-                # Heading still follows the gyro (the body settles in the first seconds).
+            stationary_zupt = (
+                self._saw_actuation
+                and self._last_act_speed == 0.0
+                and self._last_act_state in ("IDLE", "ARRIVED", "CALIBRATE")
+                and abs(self.accum_odom_dx) < 1e-4
+                and abs(self.accum_odom_dy) < 1e-4
+                and abs(self.accum_odom_dyaw) < 5e-4
+            )
+            if self.calibrating or stationary_zupt:
+                # Zero-velocity update: the robot is standing still (gyro calibration or idle stop), so position is held.
+                # Scan matching against itself only adds jitter (rescue run 7: 15 cm; LIMO --no-drive: 31-50 cm wander).
+                # Heading still follows the gyro (e.g., settling in the first seconds).
                 p = self.pose_estimator.pose
                 p.yaw = wrap_angle(p.yaw + self.accum_odom_dyaw)
                 slam_pose = p

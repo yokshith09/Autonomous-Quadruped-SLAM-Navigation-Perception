@@ -34,6 +34,7 @@ class PlanningAgent(BaseAgent):
         self.latest_pose: Optional[PoseMsg] = None
         self.current_path: List[Tuple[float, float]] = []
         self.last_planned_goal: Optional[Tuple[int, int]] = None
+        self._path_clearance_cells: int = planner.CLEARANCE_CELLS
 
     def initialize(self) -> bool:
         self.bus.subscribe("frontier/target", self.on_target)
@@ -58,9 +59,18 @@ class PlanningAgent(BaseAgent):
     def _is_path_blocked(self) -> bool:
         if not self.current_path or self.grid is None:
             return True
-        for wx, wy in self.current_path[1:]:
+        start_cell = None
+        start_idx = 1
+        if self.latest_pose is not None:
+            rx, ry = self.latest_pose.x, self.latest_pose.y
+            start_cell = self.grid.world_to_grid(rx, ry)
+            closest = min(range(len(self.current_path)),
+                          key=lambda k: math.hypot(self.current_path[k][0] - rx, self.current_path[k][1] - ry))
+            start_idx = min(closest + 1, len(self.current_path))
+        _, inflated = planner.build_inflated_mask(self.grid, self._path_clearance_cells, start=start_cell)
+        for wx, wy in self.current_path[start_idx:]:
             gx, gy = self.grid.world_to_grid(wx, wy)
-            if self.grid.is_occupied_inflated(gx, gy, radius_cells=3):
+            if 0 <= gx < self.grid.width and 0 <= gy < self.grid.height and inflated[gy, gx] > 0:
                 return True
         return False
 
@@ -91,9 +101,11 @@ class PlanningAgent(BaseAgent):
         start_gx, start_gy = self.grid.world_to_grid(rx, ry)
         goal_gx, goal_gy = goal_raw
 
-        # Ensure start and goal are on free navigable cells
-        start_gx, start_gy = find_nearest_free(self.grid, start_gx, start_gy)
-        goal_gx, goal_gy = find_nearest_free(self.grid, goal_gx, goal_gy)
+        # Ensure start and goal are on free cells; a_star_search handles inflation snapping identically to FrontierAgent
+        if not self.grid.is_free(start_gx, start_gy):
+            start_gx, start_gy = find_nearest_free(self.grid, start_gx, start_gy)
+        if not self.grid.is_free(goal_gx, goal_gy):
+            goal_gx, goal_gy = find_nearest_free(self.grid, goal_gx, goal_gy)
 
         if start_gx == goal_gx and start_gy == goal_gy:
             self.latest_target = None
@@ -137,6 +149,7 @@ class PlanningAgent(BaseAgent):
             if _path_len(world_waypoints, rx, ry) > PATH_SWITCH_GAIN * _remaining_len(self.current_path, rx, ry):
                 return self.current_path
         self.replan_count += 1
+        self._path_clearance_cells = cells
         self.current_path = world_waypoints
         self.last_planned_goal = goal_raw
 

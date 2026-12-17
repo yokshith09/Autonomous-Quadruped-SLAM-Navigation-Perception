@@ -81,12 +81,16 @@ class DepthObstacles:
         for b in (band, 0.03, 0.02):                # coarse band around the guess, then tighten on the fit
             sel = p[np.abs(self.heights(p)) < b]
             if len(sel) < 150:
+                self.n, self.d = saved
+                self._axes()
                 return None
             c = sel.mean(axis=0)
             n = np.linalg.svd(sel - c, full_matrices=False)[2][2]
             if n[1] > 0:
                 n = -n                              # up is -y in the optical frame
             if math.degrees(math.acos(min(1.0, abs(float(n @ self.n))))) > max_tilt_change_deg:
+                self.n, self.d = saved
+                self._axes()
                 return None
             self.n, self.d = n, float(-n @ c)
         res = self.heights(sel)
@@ -146,3 +150,14 @@ class CameraLayer:
         occ = self.occupied()
         grid.grid_log_odds[occ] = np.maximum(grid.grid_log_odds[occ], grid.l_max)
         return int(np.count_nonzero(occ))
+
+    def attenuate(self, ys, xs, drop: float = 1.5) -> int:
+        """Reduce log-odds confidence on camera cells in (ys, xs) during stall recovery so transient floor
+        reflections/noise clear and get re-checked, while solid repeated obstacles (L ~ HI) survive the first clear."""
+        if len(ys) == 0:
+            return 0
+        was_occ = self.L[ys, xs] >= self.OCC
+        pos = self.L[ys, xs] > 0.0
+        self.L[ys[pos], xs[pos]] = np.maximum(0.0, self.L[ys[pos], xs[pos]] - drop)
+        now_free = was_occ & (self.L[ys, xs] < self.OCC)
+        return int(np.count_nonzero(now_free))

@@ -30,13 +30,13 @@ TURN_AWAY_W = 0.6    # rad/s used when the bumper stops forward motion and nothi
 TURN_AWAY_S = 1.5    # held (while still blocked) up to this long, so the heading controller does not undo it
 
 
-def turn_clear(points, w, look_deg=30.0):
-    """True when turning on the spot at sign(w) for the next look_deg keeps every point outside the body (+1 cm).
+def turn_clear(points, w, look_deg=30.0, pad=0.01):
+    """True when turning on the spot at sign(w) for the next look_deg keeps every point outside the body (+pad).
     Robot run limo_20261216 (d52fddc): an obstacle 0.17 m front-left blocked every turn, although turning right moves
     the body away from it, and the robot stood 90 s."""
     if points is None or len(points) == 0:
         return True
-    hl, hw = HALF_LENGTH + 0.01, HALF_WIDTH + 0.01
+    hl, hw = HALF_LENGTH + pad, HALF_WIDTH + pad
     now_in = (np.abs(points[:, 0]) < hl) & (np.abs(points[:, 1]) < hw)
     p = points[~now_in & (np.hypot(points[:, 0], points[:, 1]) < SWEEP_R)]   # under the robot: self-hit or old mark
     if len(p) == 0:
@@ -47,6 +47,19 @@ def turn_clear(points, w, look_deg=30.0):
         if np.any((np.abs(x) < hl) & (np.abs(y) < hw)):
             return False
     return True
+
+
+def safest_turn_dir(points, preferred_w=TURN_AWAY_W):
+    """Deadlock breaker when forward motion is blocked AND padded turn_clear rejects both directions.
+    Checks the unpadded chassis (pad=0.0) over 15 deg and picks the turn direction that clears or moves the nearest
+    frontal obstacle outward without hitting the physical chassis. Returns 0.0 only if truly pinned on both corners."""
+    if points is None or len(points) == 0:
+        return preferred_w if abs(preferred_w) > 0.05 else TURN_AWAY_W
+    sign_pref = 1.0 if preferred_w >= 0.0 else -1.0
+    for s in (sign_pref, -sign_pref):
+        if turn_clear(points, s, look_deg=15.0, pad=0.0):
+            return 0.4 * s
+    return 0.0
 
 
 def sweep_escape(points, rear_points):
@@ -128,6 +141,7 @@ class LimoRobot:
         self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles, also checked by the bumper stop
         self.map_points = None     # callable -> (N, 2) robot-frame occupied map cells near the robot, all round
         self.turn_blocks = 0       # control steps where a turn on the spot was replaced by edging clear
+        self.deadlock_reason = ""  # last safety-gate decision when turning/blocked
         self._edge = (0.0, -1.0)   # (speed, until monotonic time)
         self._turn_away = (0.0, -1.0)   # (w, until monotonic time)
 
@@ -186,7 +200,19 @@ class LimoRobot:
                         self._edge = (esc, now + EDGE_S)
                     if esc > 0.0 and pts is not None and blocked_ahead(pts):
                         esc = 0.0
-                    v, w = esc, 0.0
+                    if esc == 0.0 and blocked:
+                        # Deadlock breaker: forward is blocked AND padded 30-deg turn_clear rejected both directions.
+                        # Check unpadded 15-deg physical chassis clearance instead of freezing at (0, 0).
+                        alt_w = safest_turn_dir(pts, w)
+                        if abs(alt_w) > 0.0:
+                            v, w = 0.0, alt_w
+                            self.deadlock_reason = "turn_unpadded"
+                        else:
+                            v, w = 0.0, 0.0
+                            self.deadlock_reason = "pinned"
+                    else:
+                        v, w = esc, 0.0
+                        self.deadlock_reason = "edge_clear" if esc > 0.0 else "edge_blocked"
                 self.turn_blocks += 1
         self.io.cmd_vel(max(-MAX_V, min(MAX_V, v)), w)
 

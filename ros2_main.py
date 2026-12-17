@@ -217,7 +217,7 @@ class DepthInput:
         return pts
 
 
-def measurements(robot, depth, grid, rows, driven_m, pose):
+def measurements(robot, depth, grid, rows, driven_m, pose, visited_m2_val=None):
     """Numbers for the terminal and the web page; each comes straight from a sensor or the map (see keys)."""
     from core.live_view import visited_area_m2
     def nearest(pts):
@@ -227,11 +227,13 @@ def measurements(robot, depth, grid, rows, driven_m, pose):
         i = int(np.argmin(r))
         return f"{r[i]:.2f} m at {math.degrees(math.atan2(pts[i, 1], pts[i, 0])):+.0f} deg"
     cam_pts = depth.near_points_base(pose, radius_m=2.0) if depth is not None else None
+    vm2 = round(visited_m2_val, 1) if visited_m2_val is not None else round(
+        visited_area_m2(grid, [(r[1], r[2]) for r in rows[::10]]), 1)
     return {
         "pose": f"({pose.x:+.2f}, {pose.y:+.2f}) m, {math.degrees(pose.yaw):+.0f} deg",   # SLAM estimate
         "driven_m": round(driven_m, 1),                                                    # wheel odometry
         "mapped_m2": round(float(np.count_nonzero(grid.grid_log_odds <= grid.thresh_free)) * grid.res ** 2, 1),
-        "visited_m2": round(visited_area_m2(grid, [(r[1], r[2]) for r in rows[::10]]), 1),
+        "visited_m2": vm2,
         "nearest_lidar": nearest(robot.scan_points()),       # from the robot centre, this scan
         "nearest_camera": nearest(cam_pts) if depth is not None else "camera off",   # camera layer, within 2 m
         "camera_cells": int(np.count_nonzero(depth.layer.occupied())) if depth is not None else 0,
@@ -251,16 +253,20 @@ def disk_cells(grid, x, y, r_m):
 def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0):
     """Recovery rung "clear" (Nav2's clear-costmap recovery): the floor the robot drove over is free; lidar marks within
     radius_m IN FRONT of the robot (inside the lidar's 220 deg view, so the next scan re-measures them) are forgotten;
-    failed targets are forgiven. Marks behind the robot and the camera layer are kept: nothing re-measures them, and the
-    camera cannot see closer than ~0.25 m (mock 16 Dec: forgetting them put the robot into a low box)."""
+    failed targets are forgiven. Transient/uncertain camera marks in front are attenuated so floor glare/reflections
+    get re-measured on the next frame instead of trapping the robot forever, while strong repeated low boxes survive
+    the first clear."""
     grid.grid_log_odds[driven] = grid.l_min
     ys, xs = disk_cells(grid, pose.x, pose.y, radius_m)
     wx, wy = (xs + 0.5) * grid.res + grid.x_min, (ys + 0.5) * grid.res + grid.y_min
     bearing = np.abs((np.arctan2(wy - pose.y, wx - pose.x) - pose.yaw + np.pi) % (2 * np.pi) - np.pi)
-    near = (grid.grid_log_odds[ys, xs] > grid.thresh_free) & (bearing < np.radians(100))
+    front = bearing < np.radians(100)
+    if depth is not None:
+        depth.layer.attenuate(ys[front], xs[front], drop=1.5)
+        depth.layer.L[driven & ~depth.layer.occupied()] = depth.layer.LO
+    near = (grid.grid_log_odds[ys, xs] > grid.thresh_free) & front
     if depth is not None:
         near &= ~depth.layer.occupied()[ys, xs]
-        depth.layer.L[driven & ~depth.layer.occupied()] = depth.layer.LO
     grid.grid_log_odds[ys[near], xs[near]] = 0.0
     from agents.spatial_memory import SpatialMemory
     frontier.retired = SpatialMemory(bucket=frontier.retired.bucket)
@@ -268,6 +274,19 @@ def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0):
     frontier.patrol_failed = SpatialMemory(bucket=1.0)
     frontier.committed_target = None
     return int(np.count_nonzero(near))
+
+
+def pick_topic_qos(io, topic: str):
+    """Match publisher reliability: prefer RELIABLE (depth=1, KEEP_LAST) when publishers support it so large
+    image frames are not silently dropped like Best Effort did on 16 Dec, falling back to sensor_data if needed."""
+    from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, qos_profile_sensor_data
+    try:
+        infos = io.get_publishers_info_by_topic(topic)
+        if any(info.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT for info in infos):
+            return qos_profile_sensor_data
+    except Exception:
+        pass
+    return QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST)
 
 
 def route_agent_prints(log_path):
@@ -416,11 +435,11 @@ def main(argv=None):
                                           history=HistoryPolicy.KEEP_LAST))
     depth = None
     if args.depth_topic:
-        from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import Image, CameraInfo
         depth = DepthInput(profile, mapping.grid)
-        io.create_subscription(Image, args.depth_topic, depth.on_image, qos_profile_sensor_data)
-        io.create_subscription(CameraInfo, args.depth_info_topic, depth.on_info, qos_profile_sensor_data)
+        io.create_subscription(Image, args.depth_topic, depth.on_image, pick_topic_qos(io, args.depth_topic))
+        io.create_subscription(CameraInfo, args.depth_info_topic, depth.on_info,
+                               pick_topic_qos(io, args.depth_info_topic))
         perception.extra_obstacles = lambda: depth.near_points_base(slam.pose_estimator.pose)
         locomotion.robot.extra_points = perception.extra_obstacles
     agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"))
@@ -506,16 +525,20 @@ def main(argv=None):
             else:
                 seq = perception._seen_seq
                 step_agent(perception, t, errors)
+                map_updated = False
                 if perception._seen_seq != seq:   # SLAM and mapping only on a new scan; odometry accumulates between
                     step_agent(slam, t, errors)
                     step_agent(mapping, t, errors)
+                    map_updated = True
                 if depth is not None:
                     calibrating = t < calib
+                    depth_updated = False
                     try:
                         # Not while turning fast: a frame is a few tens of ms old, and at 0.8 rad/s that is 2-3 deg,
                         # which put camera walls beside the lidar walls (mock run limo_20261212_000330).
-                        if abs(io.last_cmd[1]) <= 0.3:
-                            depth.step(slam.pose_estimator.pose, calibrating)
+                        # Throttle depth processing to ~5 Hz after calibration to stay within the 50 ms Jetson budget.
+                        if abs(io.last_cmd[1]) <= 0.3 and (calibrating or step % 4 == 1):
+                            depth_updated = bool(depth.step(slam.pose_estimator.pose, calibrating))
                     except Exception as e:
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:
@@ -534,7 +557,8 @@ def main(argv=None):
                         else:
                             log_event(agent_log, t, f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
                                       f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
-                    depth.layer.apply(mapping.grid)
+                    if map_updated or depth_updated:
+                        depth.layer.apply(mapping.grid)
                 # Footprint clearing (Nav2 obstacle layer): the robot stands here, so these cells are free. The driven strip
                 # is remembered for the recovery rung "clear".
                 pz = slam.pose_estimator.pose
@@ -564,9 +588,10 @@ def main(argv=None):
                     frontier.temp_return = False
                     retreat = None
                     log_event(agent_log, t, "  [RECOVERY] moved away from where it was stuck: exploring again")
-                if step % 10 == 0:
+                frontier_period = max(1, int(round(args.rate)))
+                if step % frontier_period == 2 % frontier_period:
                     step_agent(frontier, t, errors)
-                if step % 5 == 0:
+                if step % 5 == 3:
                     step_agent(planning, t, errors)
                 act = recovery.step(t, pz.x, pz.y, active=drive and t >= calib and not getattr(frontier, "returned", False))
                 if act == "clear":
@@ -581,11 +606,13 @@ def main(argv=None):
                 elif recovery.fired == "spin":
                     log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
                 if act == "spin":
-                    locomotion.robot.turn_in_place(SPIN_W)
-                    locomotion.state_str = "RECOVERY_SPIN"
+                    prev_err = locomotion.error_count
+                    locomotion.step_spin(t, SPIN_W)
+                    if locomotion.error_count > prev_err:
+                        errors[locomotion.name] = errors.get(locomotion.name, 0) + 1
                 else:
                     step_agent(locomotion, t, errors)
-                if step % 10 == 0:
+                if step % 10 == 4:
                     step_agent(supervisor, t, errors)
                 p = bus.get_latest("pose/slam")
                 if p is not None and io.odom_pose is not None:
@@ -607,7 +634,11 @@ def main(argv=None):
                                           round(p.yaw, 3), name))
                 if t - last_status > 1.0:
                     last_status = t
-                    m = measurements(locomotion.robot, depth, mapping.grid, rows, driven_m, slam.pose_estimator.pose)
+                    import cv2
+                    vk = 2 * int(round(0.40 / GRID_RES)) + 1
+                    vis_mask = cv2.dilate(driven.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (vk, vk))) > 0
+                    vis_m2 = float(np.count_nonzero(vis_mask & (mapping.grid.grid_log_odds <= mapping.grid.thresh_free))) * GRID_RES ** 2
+                    m = measurements(locomotion.robot, depth, mapping.grid, rows, driven_m, slam.pose_estimator.pose, visited_m2_val=vis_m2)
                     tgt = bus.get_latest("frontier/target")
                     goal = "returning to start" if return_started is not None or frontier.temp_return or (frontier.state == "MISSION_COMPLETE" and not frontier.keep_exploring) \
                         else (f"exploring, target ({tgt.target_wx:+.1f}, {tgt.target_wy:+.1f})" if tgt else "exploring")

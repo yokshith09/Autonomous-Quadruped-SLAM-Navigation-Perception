@@ -391,3 +391,29 @@ class LocomotionAgent(BaseAgent):
             self.last_status_log_time = current_time
             n_wps = len(self.waypoints) - self.wp_idx if self.waypoints else 0
             print(f"  [LOCOMOTION] State: [{self.state_str}] | Speed: {self.speed:.2f} | Remaining Waypoints: {n_wps}")
+
+    def step_spin(self, current_time: float, w: float) -> None:
+        """Execute a recovery spin while still reading gyro/odom deltas and publishing control/actuation
+        so SLAM keeps receiving continuous rotation updates throughout the spin (LIMO run 164921 lost 107 deg)."""
+        try:
+            dt_step = max(0.01, current_time - getattr(self, "_prev_cmd_time", current_time - 0.05))
+            self._prev_cmd_time = current_time
+            self.speed = 0.0
+            self.state_str = "RECOVERY_SPIN"
+            d_fwd, d_lat, dyaw_gyro = 0.0, 0.0, 0.0
+            if self.robot is not None:
+                self.robot.turn_in_place(w)
+                d_fwd, dyaw_gyro = self.robot.get_odometry_imu_delta(dt_step, 0.0)
+                d_lat = getattr(self.robot, "last_odom_lateral", 0.0)
+            self.bus.publish("control/actuation", ActuationMsg(
+                timestamp=current_time,
+                joint_targets={},
+                heading_error=0.0,
+                speed=0.0,
+                state_str="RECOVERY_SPIN",
+                odom_forward=d_fwd,
+                odom_lateral=d_lat,
+                gyro_dyaw=dyaw_gyro,
+            ))
+        except Exception as e:
+            self.handle_error(e)
