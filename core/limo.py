@@ -121,6 +121,38 @@ def clear_straight_ahead(points, side=EDGE_SIDE_M):
     return not bool(np.any(~body & ahead))
 
 
+def free_distances(points, bearings_deg, half_width=HALF_WIDTH + 0.05, max_d=2.0):
+    """Free distance (m) along each bearing from the front bumper, capped at max_d."""
+    bearings = np.asarray(bearings_deg, dtype=float)
+    out = np.full(len(bearings), max_d, dtype=float)
+    if points is None or len(points) == 0 or len(bearings) == 0:
+        return out
+    pts = np.asarray(points, dtype=float)
+    px, py = pts[:, 0], pts[:, 1]
+    for i, b in enumerate(bearings):
+        r = math.radians(float(b))
+        c, s = math.cos(r), math.sin(r)
+        x = px * c + py * s
+        y = -px * s + py * c
+        ahead = x[(x > 0.0) & (np.abs(y) < half_width)]
+        if len(ahead):
+            out[i] = min(max_d, max(0.0, float(np.min(ahead)) - HALF_LENGTH))
+    return out
+
+
+def pick_escape_bearing(points, goal_bearing_deg, min_free=0.8):
+    """Pick the free bearing in the lidar's 220 deg view closest to goal_bearing_deg, or (None, best_free)."""
+    bearings = np.arange(-110.0, 110.1, 15.0)
+    frees = free_distances(points, bearings)
+    ok = np.flatnonzero(frees >= min_free)
+    if len(ok) == 0:
+        return None, float(np.max(frees))
+    # Tie-break equal angular distance to goal_bearing_deg toward whichever direction has more room.
+    best = min(ok, key=lambda i: (round(abs((bearings[i] - goal_bearing_deg + 180.0) % 360.0 - 180.0), 6),
+                                  -frees[i]))
+    return float(bearings[best]), float(frees[best])
+
+
 def turn_rate(current_heading, desired_heading):
     err = norm_angle(desired_heading - current_heading)
     if abs(err) < HEADING_DEADBAND:
@@ -273,6 +305,11 @@ class LimoRobot:
         """Turn at w on the spot through the same safety checks as the agents' commands (recovery spin)."""
         self._w, self._steered = w, True
         self._send(0.0)
+
+    def drive_straight(self, v):
+        """Drive straight at v through the bumper safety checks (LOOK_AND_GO escape)."""
+        self._w, self._steered = 0.0, True
+        self._send(v)
 
     def apply_gait(self, t, speed):
         self._send(V_PER_CMD * speed)

@@ -316,6 +316,13 @@ def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0, t=None):
     return int(np.count_nonzero(near))
 
 
+def _robot_points(robot):
+    """Combined robot-frame lidar and camera obstacle points for escape direction checks."""
+    extra = robot.extra_points() if robot.extra_points is not None else None
+    pts = [q for q in (robot.scan_points(), extra) if q is not None and len(q)]
+    return np.vstack(pts) if pts else np.zeros((0, 2))
+
+
 def route_agent_prints(log_path):
     """Agents' own messages go to agent_log.txt (all of them, with time); the terminal keeps the decisions and
     warnings, not the periodic statistics lines that hid them."""
@@ -555,6 +562,9 @@ def main(argv=None):
     cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
     last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
+    escape = None
+    last_escape_end = -1e9
+    escapes = 0
     snap_dir = os.path.join(run_dir, "snapshots")
     try:
         while True:
@@ -629,7 +639,7 @@ def main(argv=None):
                 dys, dxs = disk_cells(mapping.grid, pz.x, pz.y, 0.10)
                 driven[dys, dxs] = True
                 a = stall["anchor"]
-                if a is None or math.hypot(pz.x - a[0], pz.y - a[1]) >= 0.25:
+                if a is None or t < calib or math.hypot(pz.x - a[0], pz.y - a[1]) >= 0.25:
                     stall["anchor"] = (pz.x, pz.y, t)
                 else:
                     stall["longest_s"] = max(stall["longest_s"], t - a[2])
@@ -652,7 +662,28 @@ def main(argv=None):
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
                     step_agent(planning, t, errors)
-                act = recovery.step(t, pz.x, pz.y, active=drive and t >= calib and not getattr(frontier, "returned", False))
+                # Trigger look-and-go at 5 s before recovery's 10 s clear so the robot leaves pockets on its own.
+                if (drive and t >= calib and not getattr(frontier, "returned", False)
+                        and escape is None and recovery.action is None
+                        and t - stall["anchor"][2] >= 5.0 and t - last_escape_end >= 10.0):
+                    pts = _robot_points(locomotion.robot)
+                    tgt = bus.get_latest("frontier/target")
+                    goal_deg = math.degrees(limo.norm_angle(
+                        math.atan2(tgt.target_wy - pz.y, tgt.target_wx - pz.x) - pz.yaw)) if tgt is not None else 0.0
+                    b, free = limo.pick_escape_bearing(pts, goal_deg)
+                    esc_drive = b is not None
+                    if not esc_drive:
+                        d_pos, d_neg = limo.free_distances(pts, [90.0, -90.0])
+                        b = 90.0 if d_pos >= d_neg else -90.0
+                        free = float(max(d_pos, d_neg))
+                    escape = {"target_yaw": limo.norm_angle(pz.yaw + math.radians(b)),
+                              "start": (pz.x, pz.y), "t0": t, "drive": esc_drive}
+                    escapes += 1
+                    log_event(agent_log, t, f"  [ESCAPE] stuck 5 s: turning to {b:+.0f} deg ({free:.1f} m free)"
+                              f"{' and driving' if esc_drive else ', looking again'}")
+                act = recovery.step(t, pz.x, pz.y,
+                                    active=drive and t >= calib and not getattr(frontier, "returned", False)
+                                    and escape is None)
                 if act == "clear":
                     n = recovery_clear(mapping.grid, depth, frontier, driven, pz, t=t)
                     log_event(agent_log, t, f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
@@ -664,7 +695,33 @@ def main(argv=None):
                               "20 s")
                 elif recovery.fired == "spin":
                     log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
-                if act == "spin":
+                if escape is not None:
+                    err = limo.norm_angle(escape["target_yaw"] - pz.yaw)
+                    aligned = abs(err) <= math.radians(10.0)
+                    moved = math.hypot(pz.x - escape["start"][0], pz.y - escape["start"][1])
+                    done = (t - escape["t0"] >= 10.0
+                            or (escape["drive"] and moved >= 0.8)
+                            or (aligned and (not escape["drive"] or limo.blocked_ahead(_robot_points(locomotion.robot)))))
+                    if done:
+                        locomotion.robot.stop_motors()
+                    elif not aligned:
+                        locomotion.robot.turn_in_place(0.6 if err > 0.0 else -0.6)
+                    elif escape["drive"]:
+                        locomotion.robot.drive_straight(0.10)
+                    locomotion.publish_odometry_only(t, "LOOK_AND_GO")
+                    locomotion.state_str = "LOOK_AND_GO"
+                    if done:
+                        stall["anchor"] = (pz.x, pz.y, t)
+                        old_tgt = getattr(frontier, "committed_target", None)
+                        frontier.committed_target = None
+                        if old_tgt is not None and hasattr(frontier, "failed_places"):
+                            fg = getattr(frontier, "grid", None) or mapping.grid
+                            wx, wy = fg.grid_to_world(int(old_tgt[0]), int(old_tgt[1]))
+                            frontier.failed_places.add("fail", wx, wy, t=t)
+                        log_event(agent_log, t, f"  [ESCAPE] done: moved {moved:.2f} m")
+                        escape = None
+                        last_escape_end = t
+                elif act == "spin":
                     locomotion.robot.turn_in_place(SPIN_W)
                     locomotion.publish_odometry_only(t)
                 else:
@@ -754,6 +811,7 @@ def main(argv=None):
             "agent_ms_p95": {k: round(float(np.percentile(v, 95)), 1) for k, v in AGENT_MS.items() if v},
             "snapshots": len(snaps),
             "recoveries": recovery.log,
+            "escapes": escapes,
             "turns_edged_clear": locomotion.robot.turn_blocks,
             "reverse_steps": locomotion.robot.reverse_steps,
             "longest_stall_s": round(stall["longest_s"], 1),

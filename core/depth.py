@@ -66,12 +66,13 @@ class DepthObstacles:
     def heights(self, p):
         return p @ self.n + self.d
 
-    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.04, max_pitch_err=5.0):
+    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.04, max_pitch_err=5.0,
+                  max_rms=0.006):
         """Fit the floor plane near the current estimate. Returns a dict (height, pitch, inliers, rms) or None.
-        The camera is bolted on, so a fit more than max_height_err / max_pitch_err from the profile's mounting is
-        rejected (kept in self.rejected) and the previous plane stays. Robot run limo_20261216_170020: a fit of
-        0.288 m / +9.4 deg (8 other runs: 0.177-0.193 m, -1.7..+2.1 deg) turned floor into obstacles all round the
-        robot, which then turned left and right on the spot for 80 s."""
+        The camera is bolted on, so a fit more than max_height_err / max_pitch_err from the profile's mounting, or
+        with residual RMS > max_rms, is rejected (kept in self.rejected) and the previous plane stays. Robot run
+        limo_20261216_170020: a fit of 0.288 m / +9.4 deg (8 other runs: 0.177-0.193 m, -1.7..+2.1 deg) turned floor
+        into obstacles all round the robot, which then turned left and right on the spot for 80 s."""
         if self.K is None:
             return None
         saved = (self.n.copy(), self.d)
@@ -90,15 +91,19 @@ class DepthObstacles:
                 return None
             self.n, self.d = n, float(-n @ c)
         res = self.heights(sel)
+        rms = float(np.sqrt(np.mean(res ** 2)))
         self._axes()
-        if abs(self.d - self.mount_h) > max_height_err or abs(self.pitch_deg - self.mount_pitch) > max_pitch_err:
-            self.rejected = {"height_m": round(self.d, 3), "pitch_deg": round(self.pitch_deg, 1)}
+        if (abs(self.d - self.mount_h) > max_height_err
+                or abs(self.pitch_deg - self.mount_pitch) > max_pitch_err
+                or rms > max_rms):
+            self.rejected = {"height_m": round(self.d, 3), "pitch_deg": round(self.pitch_deg, 1),
+                             "rms_m": round(rms, 4)}
             self.n, self.d = saved
             self._axes()
             return None
         self.calibrated = True
         return {"height_m": round(self.d, 3), "pitch_deg": round(self.pitch_deg, 1), "inliers": int(len(sel)),
-                "rms_m": round(float(np.sqrt(np.mean(res ** 2))), 4)}
+                "rms_m": round(rms, 4)}
 
     def split(self, depth_m):
         """-> (obstacle_xy, floor_xy): robot-frame 2D points of pixels in the obstacle band and of floor pixels."""

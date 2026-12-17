@@ -529,3 +529,16 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   further) and a far-target penalty (each metre beyond `far_target_m` 4.0 counts double).
 - Tests 137 pass. Mock 180 s: open 0 touches, home, 25.4 m, 12.2 m2 visited; drive-in trap 0, home, 23.8 m;
   clutter 0 touches, home, 26.2 m, 16.1 m2 visited, longest stall 6.5 s (best mock results so far).
+
+## 2026-12-17 (batch 7): look-and-go escape, noisy floor fits (robot run limo_20261217_155602)
+- Run 155602 (5b016d6): ~40 s rocking left-right at (-1.7, -0.3) with the camera marking something 0.14-0.18 m on the
+  left while the right was open; the far target's route went left, so every recovery re-picked it. Floor fit was
+  0.222 m / +2.1 deg / rms 10 mm (good fits 0.177-0.193 m, rms 2-5 mm).
+- Fixes: LOOK_AND_GO (owner's car-driver rule): after 5 s without 0.25 m of progress, measure free distance every 15
+  deg over -110..+110 (live lidar + camera points), turn to the open direction (>= 0.8 m) nearest the goal, drive
+  straight up to 0.8 m at 0.10 m/s through the bumper checks, then drop the old target and replan; if none is open,
+  turn 90 deg to the more open side and look again. Floor fits with rms > 6 mm are rejected.
+- Tests 140 pass. Mock 180 s: open 0 touches, home, 19.8 m, 5 escapes (most moved 0.8 m); drive-in trap 0, home,
+  19.4 m; closed trap 0 touches, 0 m (no way out); clutter 3 touches, all on the walking person's path at x ~2.8
+  (earlier batches 0-6 there, timing-dependent), not home. Driven distance in open/trap-in dropped from ~24-25 m to
+  ~19-20 m: escapes take time; to be judged on the robot.

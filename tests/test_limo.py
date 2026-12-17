@@ -906,3 +906,40 @@ def test_frontier_agent_turn_and_far_defaults():
     assert fa.turn_cost_m == DOOR_TURN_COST_M
     assert fa.far_m is None
     assert fa.far_cost_per_m == 0.0
+
+
+def test_free_distances_wall_ahead_and_open_side():
+    ys = np.linspace(-1.0, 1.0, 41)
+    wall = np.column_stack([np.full_like(ys, 0.5), ys])
+    d0, d90 = limo.free_distances(wall, [0.0, 90.0])
+    assert abs(d0 - (0.5 - limo.HALF_LENGTH)) < 0.03
+    assert abs(d90 - 2.0) < 1e-9
+
+
+def test_pick_escape_bearing_avoids_left_wall_and_reports_all_blocked():
+    xs, ys = np.meshgrid(np.linspace(0.0, 0.6, 25), np.linspace(0.15, 1.0, 35))
+    left_wall = np.column_stack([xs.ravel(), ys.ravel()])
+    b, free = limo.pick_escape_bearing(left_wall, 60.0)
+    assert b is not None and b <= 0.0 and free >= 0.8
+
+    ang = np.radians(np.arange(0, 360, 5))
+    ring = np.column_stack([0.3 * np.cos(ang), 0.3 * np.sin(ang)])
+    b_all, free_all = limo.pick_escape_bearing(ring, 0.0)
+    assert b_all is None and free_all < 0.8
+
+
+def test_fit_floor_rejects_noisy_plane_with_rms():
+    from core.depth import DepthObstacles
+    depth, k = _synthetic_depth(h=0.18, pitch_deg=5.0, box_half_w=0.0)
+    rng = np.random.RandomState(0)
+    dh = rng.normal(0.0, 0.012, depth.shape).astype(np.float32)
+    v = np.mgrid[0:depth.shape[0], 0:depth.shape[1]][0]
+    ry = (v - depth.shape[0] / 2) / 120.0
+    th = math.radians(5.0)
+    dz_cos = math.sin(th) + ry * math.cos(th)
+    noisy = np.where(depth > 0, np.maximum(0.0, (0.18 - dh) / np.where(dz_cos > 1e-3, dz_cos, 1.0)), 0.0).astype(np.float32)
+    cam = DepthObstacles(cam_x=0.1, height_m=0.18, pitch_deg=5.0, stride=2)
+    cam.set_intrinsics(k)
+    assert cam.fit_floor(noisy) is None
+    assert cam.rejected is not None and "rms_m" in cam.rejected and cam.rejected["rms_m"] > 0.006
+    assert abs(cam.height_m - 0.18) < 1e-9 and abs(cam.pitch_deg - 5.0) < 1e-9
