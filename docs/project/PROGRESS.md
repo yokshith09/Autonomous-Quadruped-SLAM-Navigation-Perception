@@ -508,3 +508,16 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Fix: `clear_straight_ahead` (body width + 1 cm) for the slow pinned forward escape only; normal driving keeps 4 cm.
 - Tests 131 pass. Mock 180 s: open 0 touches, home, 23.0 m; drive-in trap 0, home, 22.1 m; clutter 3 (walking person).
 - Open: loop p95 251 ms in run 145055 (budget 50 ms).
+
+## 2026-12-17 (batch 5): doorways, return reserve, loop timing (robot runs 150508, 151148, 151544, 152808, 153538)
+- Owner measured the doorways: 65, 75, 95 cm. On run 151544's map the walls at the doors are doubled (lidar line plus a
+  camera line 5-15 cm beside it), so doors look ~30 cm narrower; no frontier beyond them was reachable at 0.20-0.30 m.
+- Fixes: depth frames are skipped while the measured yaw rate exceeds 0.35 rad/s (`turning_too_fast`, count in
+  summary camera.skipped_turning); narrow fallback margin 0.25 -> 0.20 m (0.15 m opened the doors on the saved map
+  but drove into a chair leg in the clutter mock: 12 touches); return reserve 15 s + 1.25 x distance / speed cap
+  (was 20 s + distance / 0.6 cap: 59 s kept for a 3.5 m trip that took 25 s); per-agent p95 time in summary.json.
+- Tests 134 pass. Mock 180 s: open 0 touches, home, 23.7 m; drive-in trap 0, home, 24.4 m; clutter 0 touches, 24.2 m.
+- Run 153538 had no depth frames at all ("camera none", a stuck camera node held the device: uvc_open res-6) and hit
+  a chair; check `ros2 topic hz /camera/depth/image_raw` before each run.
+- Seen on the robot, next: target switching across the map (10-13 m targets alternating with 1 m ones) makes it turn
+  360 deg and back in free space.

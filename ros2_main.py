@@ -146,12 +146,36 @@ def build_agents(bus, io, profile, args):
     return agents
 
 
+AGENT_MS = {}
+
+
+def return_reserve_s(dist_m, max_v):
+    """Time reserve for return home: ~25% longer path at the speed cap plus 15 s for turns."""
+    return 15.0 + 1.25 * dist_m / max(0.05, max_v)
+
+
+def turning_too_fast(prev, yaw, t, max_rate):
+    """True when |dyaw/dt| exceeds max_rate; lagged depth frames smear walls during turns."""
+    if prev is None:
+        return False
+    prev_yaw, prev_t = prev
+    dt = t - prev_t
+    if dt <= 0.0:
+        return False
+    dyaw = (yaw - prev_yaw + math.pi) % (2.0 * math.pi) - math.pi
+    return abs(dyaw) / dt > max_rate
+
+
 def step_agent(agent, t, errors):
+    t0 = time.perf_counter()
     try:
         agent.step(t)
     except Exception as e:   # contain any agent failure; the loop keeps the robot stopped or moving safely
         agent.handle_error(e)
         errors[agent.name] = errors.get(agent.name, 0) + 1
+    finally:
+        # Append floats only to keep loop overhead negligible.
+        AGENT_MS.setdefault(type(agent).__name__, []).append((time.perf_counter() - t0) * 1000.0)
 
 
 class DepthInput:
@@ -170,6 +194,9 @@ class DepthInput:
         self.last_obstacles = 0         # obstacle pixels (sampled) in the last frame
         self._near = (None, -1)
         self.fit_reported = False
+        self.max_turn_rate = 0.35
+        self.skipped_turning = 0
+        self._last_yaw_t = None
 
     def on_image(self, m):
         self.msg, self.seq = m, self.seq + 1
@@ -180,9 +207,15 @@ class DepthInput:
 
     def step(self, pose, calibrating, t=0.0):
         """Process the newest frame once. While the robot stands still at the start, fit the floor plane."""
+        prev = self._last_yaw_t
+        self._last_yaw_t = (pose.yaw, t)
         if self.msg is None or self.seq == self.done_seq or self.cam.K is None:
             return False
         self.done_seq = self.seq
+        # Projecting an older depth frame with current pose while turning smears walls across doorways.
+        if not calibrating and turning_too_fast(prev, pose.yaw, t, self.max_turn_rate):
+            self.skipped_turning += 1
+            return False
         m = self.msg
         d = depth_to_metres(m.data, m.height, m.width, m.step, m.encoding)
         if d is None:
@@ -508,6 +541,7 @@ def main(argv=None):
         signal.signal(sig, _stop_on_signal)
 
     period = 1.0 / args.rate
+    AGENT_MS.clear()
     errors, rows, loop_ms = {}, [], []
     step, stale_steps, overruns = 0, 0, 0
     end_reason = "interrupted"
@@ -549,7 +583,11 @@ def main(argv=None):
                         # Not while turning fast: a frame is a few tens of ms old, and at 0.8 rad/s that is 2-3 deg,
                         # which put camera walls beside the lidar walls (mock run limo_20261212_000330).
                         if abs(io.last_cmd[1]) <= 0.3:
-                            depth.step(slam.pose_estimator.pose, calibrating, t)
+                            dt0 = time.perf_counter()
+                            try:
+                                depth.step(slam.pose_estimator.pose, calibrating, t)
+                            finally:
+                                AGENT_MS.setdefault("Depth", []).append((time.perf_counter() - dt0) * 1000.0)
                     except Exception as e:
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:
@@ -592,9 +630,9 @@ def main(argv=None):
                 else:
                     stall["longest_s"] = max(stall["longest_s"], t - a[2])
                 # Keep time for the way home: start returning when the time left is what the trip back needs
-                # (straight-line distance at 60 % of the speed cap, plus 20 s), not when the clock runs out.
+                # (~25 % longer than straight-line distance at the speed cap, plus 15 s for turns).
                 pz = slam.pose_estimator.pose
-                need = 20.0 + math.hypot(pz.x, pz.y) / max(0.05, 0.6 * limo.MAX_V)
+                need = return_reserve_s(math.hypot(pz.x, pz.y), limo.MAX_V)
                 if return_started is None and frontier.return_point is not None and t > args.max_time - need:
                     return_started = t
                     frontier.force_return = True
@@ -707,7 +745,9 @@ def main(argv=None):
             "camera": None if depth is None else {
                 "frames_used": depth.frames, "floor_fit": depth.fit, "floor_fit_rejected": depth.cam.rejected,
                 "height_m_used": round(depth.cam.height_m, 3), "pitch_deg_used": round(depth.cam.pitch_deg, 1),
-                "obstacle_cells": int(np.count_nonzero(depth.layer.occupied()))},
+                "obstacle_cells": int(np.count_nonzero(depth.layer.occupied())),
+                "skipped_turning": depth.skipped_turning},
+            "agent_ms_p95": {k: round(float(np.percentile(v, 95)), 1) for k, v in AGENT_MS.items() if v},
             "snapshots": len(snaps),
             "recoveries": recovery.log,
             "turns_edged_clear": locomotion.robot.turn_blocks,

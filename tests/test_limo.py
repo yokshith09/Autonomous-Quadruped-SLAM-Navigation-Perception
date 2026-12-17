@@ -828,3 +828,46 @@ def test_table_beside_and_wall_in_front_blocks_edging():
 def test_clear_straight_ahead_uses_narrow_body_strip():
     assert limo.clear_straight_ahead(np.array([[0.2, 0.125]]))
     assert not limo.clear_straight_ahead(np.array([[0.2, 0.10]]))
+
+
+def test_return_reserve_s():
+    from ros2_main import return_reserve_s
+    assert abs(return_reserve_s(3.5, 0.15) - 44.2) < 0.1
+    assert return_reserve_s(0, 0.15) == 15.0
+
+
+def test_depth_input_skips_fast_turns_and_allows_slow_turns():
+    from core.grid import BayesianOccupancyGrid
+    from ros2_main import DepthInput, turning_too_fast
+
+    assert turning_too_fast(None, 0.5, 0.5, 0.35) is False
+    assert turning_too_fast((0.0, 0.5), 0.5, 0.5, 0.35) is False
+    assert turning_too_fast((3.1, 0.0), -3.1, 0.5, 0.35) is False   # wrapped delta ~0.083 rad -> 0.17 rad/s
+
+    arr = np.full((12, 16), 1.0, dtype=np.float32)
+    msg = SimpleNamespace(data=arr.tobytes(), height=12, width=16, step=16 * 4, encoding="32FC1")
+    grid = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+
+    d_fast = DepthInput({}, grid)
+    d_fast.cam.set_intrinsics([100.0, 0.0, 8.0, 0.0, 100.0, 6.0, 0.0, 0.0, 1.0])
+    d_fast.on_image(msg)
+    assert d_fast.step(SimpleNamespace(x=0.0, y=0.0, yaw=0.0), False, t=0.0) is True
+    d_fast.on_image(msg)
+    assert d_fast.step(SimpleNamespace(x=0.0, y=0.0, yaw=0.5), False, t=0.5) is False
+    assert d_fast.skipped_turning == 1 and d_fast.done_seq == d_fast.seq and d_fast.frames == 1
+
+    d_slow = DepthInput({}, grid)
+    d_slow.cam.set_intrinsics([100.0, 0.0, 8.0, 0.0, 100.0, 6.0, 0.0, 0.0, 1.0])
+    d_slow.on_image(msg)
+    assert d_slow.step(SimpleNamespace(x=0.0, y=0.0, yaw=0.0), False, t=0.0) is True
+    d_slow.on_image(msg)
+    assert d_slow.step(SimpleNamespace(x=0.0, y=0.0, yaw=0.05), False, t=0.5) is True
+    assert d_slow.skipped_turning == 0 and d_slow.frames == 2
+
+
+def test_limo_profile_narrow_clearance():
+    import json
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "scenes", "limo.json")
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    assert cfg["narrow_clearance_m"] == 0.2
