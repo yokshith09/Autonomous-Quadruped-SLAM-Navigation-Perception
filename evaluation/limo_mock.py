@@ -134,6 +134,8 @@ def main():
     ap.add_argument("--no-low-obstacle", action="store_true", help="leave out the low box")
     ap.add_argument("--no-camera", action="store_true", help="do not publish the depth camera")
     ap.add_argument("--clutter", action="store_true", help="add chairs and a walking person")
+    ap.add_argument("--start", default=None, help="start pose x,y,yaw_deg (default 1.0,1.0,17); e.g. 0.35,1.0,90 puts "
+                    "the robot 0.35 m from the left wall, like the robot runs 164553/164745/164921 that failed early")
     args = ap.parse_args()
 
     import rclpy
@@ -156,6 +158,9 @@ def main():
         def __init__(self):
             super().__init__("limo_mock")
             self.x, self.y, self.yaw = START
+            if args.start:
+                sx, sy, syaw = (float(v) for v in args.start.split(","))
+                self.x, self.y, self.yaw = sx, sy, math.radians(syaw)
             self.ox = self.oy = self.oyaw = 0.0   # odometry frame starts at zero, like the real driver
             self.v = self.w = 0.0
             self.cmd_t = 0.0

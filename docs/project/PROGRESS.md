@@ -448,3 +448,21 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Verified: tests 107 passed. Mock with chairs and walking person, before removing reversing: 3 runs, all returned to
   start, longest stall 7-9 s, touches 1/1/0 all while reversing (`runs/limo_20261216_1625*`.. see summaries).
   Not yet verified on the real robot.
+
+## 2026-12-17 - batch 1 of the research plan: use the whole mission time (P1, P2, P4, P10)
+
+- Research first (no code): `docs/research/01-05`; problems P1-P10 from the 16 Dec robot data.
+- Built (code written by the Antigravity CLI from a spec, reviewed by Claude + a Claude reviewer agent, tests run by
+  Claude): frontier wavefront no longer cuts corners A* refuses (`no_corner_cut`); boxed-in fallback picks only
+  reachable frontiers; with `keep_exploring` the robot does not end at home when "nothing reachable": it forgives
+  failed targets (at most every 15 s, "Second chance n") and patrols until the time budget sends it home; the recovery
+  "return" rung is a temporary back-off (1 m or 20 s); [RETURN]/[RECOVERY]/[CAMERA] lines also in agent_log.txt;
+  RECOVERY_SPIN state in trajectory.csv. Both switches are on only in the LIMO profile; the simulator path is unchanged.
+  Mock robot: `--start x,y,yaw_deg`.
+- Verified: tests 112 passed. Saved robot maps: cells the frontier field calls reachable but A* refuses 4 -> 0
+  (164921) and 3 -> 0 (164553), 0 -> 0 elsewhere. Mock, 180 s, before -> after (same starts):
+  wall 0.30 m: 78 s, 11.8 m driven, visited 7.4 m2 -> 153 s, 22.7 m, 13.1 m2, home;
+  wall 0.25 m: 65 s, 9.4 m, 6.1 m2 -> 180 s, 20.8 m, 8.4 m2, NOT home (stuck 40 s on the way back);
+  open: 69 s, 10.4 m, 8.0 m2 -> 148 s, 21.1 m, 8.7 m2, home; clutter (after only): 151 s, 22.2 m, home, 1 touch
+  (mock person walked into the stopped robot). Before: all ended "none reachable" at 65-78 s.
+- Open: getting home reliably after a long run (wall 0.25 m case), batches 2-4. Not tested on the robot yet.

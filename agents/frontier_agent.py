@@ -19,7 +19,7 @@ except ImportError:  # optional: without numba the Python wavefront gives the sa
 
 if njit is not None:
     @njit(cache=True)
-    def _wavefront_kernel(free_mask, sx, sy, step, diag, dist):
+    def _wavefront_kernel(free_mask, sx, sy, step, diag, dist, no_corner_cut=False):
         """Compiled twin of the Python wavefront in _compute_geodesic_field: same FIFO order, neighbour order and
         float32 arithmetic, so the distance field is bit-identical."""
         h, w = free_mask.shape
@@ -38,6 +38,8 @@ if njit is not None:
             for k in range(8):
                 nx, ny = cx + ddx[k], cy + ddy[k]
                 if 0 <= nx < w and 0 <= ny < h and free_mask[ny, nx]:
+                    if no_corner_cut and k >= 4 and not (free_mask[cy, nx] and free_mask[ny, cx]):
+                        continue
                     nd = cd + (step if k < 4 else diag)
                     if nd < dist[ny, nx]:
                         dist[ny, nx] = nd
@@ -108,7 +110,15 @@ class FrontierAgent(BaseAgent):
         self.returned = False
         self.return_radius = 0.40       # LIMO: 0.50 (ros2_main.py)
         self.force_return = False       # set by the caller when the mission time left is needed for the way home
+        # Temporary backoff toward return_point on recovery "return" (LIMO runs 164553/164921 ended early on force_return)
+        self.temp_return = False
         self.return_mode = None         # "direct" or "retrace" (back along the breadcrumbs) once returning
+        # Match A* (planner.py): disallow diagonal corner cuts between blocked cells (runs 164745/164921: 8/8 failed)
+        self.no_corner_cut = False
+        # LIMO: use the whole mission time (forgive failed targets once and patrol instead of ending early); default keeps simulator behaviour
+        self.keep_exploring = False
+        self._last_forgive_t = -1e9
+        self.second_chances = 0
         # Operator search route (scene profile "route"): waypoints visited in order before free exploration. Each is
         # approached through the reachable cell nearest to it (it may still be unknown); a waypoint that gets no closer
         # for ROUTE_STALL_S is skipped, so a blocked route never holds the robot.
@@ -250,7 +260,7 @@ class FrontierAgent(BaseAgent):
 
         if _wavefront_kernel is not None:
             # 87 % of a decision in pure Python (306 of 351 ms on the run-4 map)
-            return _wavefront_kernel(free_mask, sx, sy, np.float32(res), np.float32(diag_res), dist_map), inflated
+            return _wavefront_kernel(free_mask, sx, sy, np.float32(res), np.float32(diag_res), dist_map, bool(self.no_corner_cut)), inflated
 
         while q:
             cx, cy = q.popleft()
@@ -258,6 +268,8 @@ class FrontierAgent(BaseAgent):
             for dx, dy, step_c in neighbors:
                 nx, ny = cx + dx, cy + dy
                 if 0 <= nx < w and 0 <= ny < h and free_mask[ny, nx]:
+                    if self.no_corner_cut and dx != 0 and dy != 0 and not (free_mask[cy, nx] and free_mask[ny, cx]):
+                        continue
                     nd = cd + step_c
                     if nd < dist_map[ny, nx]:
                         dist_map[ny, nx] = nd
@@ -338,18 +350,35 @@ class FrontierAgent(BaseAgent):
         of standing idle the robot patrols: it walks to the reachable place it has not seen for longest, which
         re-checks the map for new frontiers (exploration resumes on its own when one appears) and retraces the route
         for loop closures (Zhang et al., arXiv 2503.17005). Returns None only when patrolling is off."""
+        if self.keep_exploring and not self.force_return and not self.temp_return:
+            has_blacklist = (self.retired.count > 0 or self.failed_places.count > 0
+                             or self.patrol_failed.count > 0)
+            if has_blacklist and current_time - self._last_forgive_t >= 15.0:
+                self.retired = SpatialMemory(bucket=self.retired.bucket)
+                self.failed_places = SpatialMemory(bucket=1.0)
+                self.patrol_failed = SpatialMemory(bucket=1.0)
+                self._last_forgive_t = current_time
+                self.second_chances += 1
+                self.committed_target = None
+                self.committed_frontier = None
+                print(f"  [FRONTIER] {reason} Second chance {self.second_chances}: forgiving failed targets and looking again.")
+                return None
         if self.state != "MISSION_COMPLETE" or current_time - self._complete_log_t > 30.0:
             print(f"  [FRONTIER] {reason} MISSION_COMPLETE{' -> patrolling stale areas' if self.patrol else ''}.")
             self._complete_log_t = current_time
         self.state = "MISSION_COMPLETE"
         self.committed_target = None
-        if self.return_point is not None:
+        if self.return_point is not None and (not self.keep_exploring or self.force_return or self.temp_return):
             # Return to the start point (or the point given in the scene profile) and stop there.
             wx, wy = self.return_point
             if self.returned or math.hypot(wx - rx, wy - ry) < self.return_radius:
                 if not self.returned:
-                    print(f"  [FRONTIER] Back at the return point ({wx:.2f}, {wy:.2f}): mission finished.")
-                self.returned = True
+                    if self.temp_return and not self.force_return and self.keep_exploring:
+                        self.temp_return = False
+                        print("  [FRONTIER] Back near the start after being stuck: exploring again.")
+                    else:
+                        print(f"  [FRONTIER] Back at the return point ({wx:.2f}, {wy:.2f}): mission finished.")
+                        self.returned = True
                 return None
             gx, gy = self.grid.world_to_grid(wx, wy)
             # Aim at a reachable cell next to the return point; if none is reachable (an obstacle seen since the start,
@@ -373,7 +402,7 @@ class FrontierAgent(BaseAgent):
                                     room_id=-1, area=0, is_doorway=False)
             self.bus.publish("frontier/target", msg)
             return msg
-        if not self.patrol:
+        if not self.patrol or dist_map is None or inflated is None:
             return None
         if self.patrol_target is not None:
             gx, gy = self.patrol_target
@@ -450,9 +479,10 @@ class FrontierAgent(BaseAgent):
         clear_of_unknown = cv2.distanceTransform(known, cv2.DIST_L2, 3) * self.grid.res >= STANDOFF_M
         view_map = np.where(clear_of_unknown, dist_map, np.inf).astype(np.float32)
         standoff_cells = int(math.ceil(STANDOFF_M / self.grid.res))
-        if self.force_return and self.return_point is not None:
-            return self._finish(current_time, rx, ry, dist_map, inflated_mask,
-                                "Exploration time used up (time kept back for the way home).")
+        if (self.force_return or self.temp_return) and self.return_point is not None:
+            reason = ("Exploration time used up (time kept back for the way home)." if self.force_return
+                      else "Stuck: backing off along the way home.")
+            return self._finish(current_time, rx, ry, dist_map, inflated_mask, reason)
         if self.strategy == "nearest":
             return self._nearest_frontier(current_time, rx, ry, dist_map, inflated_mask)
         if self.route_i < len(self.route):
@@ -632,8 +662,15 @@ class FrontierAgent(BaseAgent):
             for f in all_frontiers:
                 if self._is_blacklisted(f[0], f[1]):
                     continue
-                wx, wy = self.grid.grid_to_world(f[0], f[1])
-                candidates.append((f, math.hypot(wx - rx, wy - ry)))
+                if self.keep_exploring:
+                    geo_dist, nav_cell = self._query_geodesic_dist(dist_map, f[0], f[1], search_radius=6)
+                    if not np.isfinite(geo_dist):
+                        continue
+                    self._raw_of[nav_cell] = (f[0], f[1])
+                    candidates.append(((nav_cell[0], nav_cell[1], f[2]), geo_dist))
+                else:
+                    wx, wy = self.grid.grid_to_world(f[0], f[1])
+                    candidates.append((f, math.hypot(wx - rx, wy - ry)))
 
         if not candidates:
             return self._finish(current_time, rx, ry, dist_map, inflated_mask, "All rooms and frontiers explored.")

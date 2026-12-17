@@ -236,3 +236,81 @@ def test_floor_fit_impossible_for_the_mounting_is_rejected():
     cam.set_intrinsics(k)
     assert cam.fit_floor(depth) is None and cam.rejected is not None
     assert abs(cam.height_m - 0.15) < 1e-9 and abs(cam.pitch_deg) < 1e-9   # profile plane kept
+
+
+def test_wavefront_no_corner_cut_blocks_diagonal_gap():
+    from agents import FrontierAgent
+    import agents.frontier_agent as fam
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-1.0, 1.0, -1.0, 1.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    grid.grid_log_odds[4, 5] = grid.l_max
+    grid.grid_log_odds[5, 4] = grid.l_max
+    diag = float(np.float32(grid.res * 1.41421356))
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.no_corner_cut = False
+    d_cut, _ = fa._compute_geodesic_field(4, 4)
+    assert abs(float(d_cut[5, 5]) - diag) < 1e-6
+    fa.no_corner_cut = True
+    d_nocut, _ = fa._compute_geodesic_field(4, 4)
+    assert np.isfinite(d_nocut[5, 5]) and float(d_nocut[5, 5]) > diag + 1e-4
+    if fam._wavefront_kernel is not None:
+        saved, fam._wavefront_kernel = fam._wavefront_kernel, None
+        try:
+            d_py, _ = fa._compute_geodesic_field(4, 4)
+        finally:
+            fam._wavefront_kernel = saved
+        assert d_nocut.tobytes() == d_py.tobytes()
+
+
+def test_finish_keep_exploring_does_not_end_early_until_force_return():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[10:71, 10:71] = grid.l_max
+    grid.grid_log_odds[11:70, 11:70] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.keep_exploring = True
+    fa.force_return = False
+    fa.return_point = (0.0, 0.0)
+    dist, infl = fa._compute_geodesic_field(*grid.world_to_grid(0.1, 0.0))
+    fa._finish(10.0, 0.1, 0.0, dist, infl, "test")
+    assert not fa.returned
+    fa.force_return = True
+    assert fa._finish(20.0, 0.1, 0.0, dist, infl, "test") is None
+    assert fa.returned
+
+
+def test_finish_forgives_blacklisted_targets_with_cooldown():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[10:71, 10:71] = grid.l_max
+    grid.grid_log_odds[11:70, 11:70] = grid.l_min
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.keep_exploring = True
+    fa.retired.add("frontier", 20, 20)
+    fa.failed_places.add("fail", 0.5, 0.5)
+    fa.patrol_failed.add("fail", -0.5, -0.5)
+    fa._last_forgive_t = -100.0
+    dist, infl = fa._compute_geodesic_field(*grid.world_to_grid(0.0, 0.0))
+    assert fa._finish(20.0, 0.0, 0.0, dist, infl, "No candidate left.") is None
+    assert fa.second_chances == 1
+    assert fa.retired.count == 0 and fa.failed_places.count == 0 and fa.patrol_failed.count == 0
+    assert fa._last_forgive_t == 20.0
+    fa.retired.add("frontier", 25, 25)
+    fa._finish(30.0, 0.0, 0.0, dist, infl, "No candidate left.")
+    assert fa.second_chances == 1 and fa.retired.count == 1
+
+
+def test_finish_temp_return_clears_on_arrival_without_ending_mission():
+    from agents import FrontierAgent
+    from core.grid import BayesianOccupancyGrid
+    grid = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    fa = FrontierAgent(MessageBus(), grid_ref=grid)
+    fa.keep_exploring = True
+    fa.temp_return = True
+    fa.force_return = False
+    fa.return_point = (0.0, 0.0)
+    assert fa._finish(10.0, 0.1, 0.0, None, None, "Stuck: backing off along the way home.") is None
+    assert not fa.temp_return and not fa.returned

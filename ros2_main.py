@@ -125,6 +125,8 @@ def build_agents(bus, io, profile, args):
     # half-diagonal is 0.195 m, so 0.20 m still clears the body).
     planner_module.NARROW_CLEARANCE_CELLS = int(round(float(profile.get("narrow_clearance_m", 0.20)) / GRID_RES))
     frontier.room_sweep = bool(profile.get("room_sweep", True))
+    frontier.no_corner_cut = bool(profile.get("no_corner_cut", False))
+    frontier.keep_exploring = bool(profile.get("keep_exploring", False))
     frontier.route = [tuple(map(float, p)) for p in profile.get("route", [])]
     frontier.route_after = float(profile.get("gyro_calibration_s", 0.0))
     if profile.get("return_home", True):
@@ -290,6 +292,14 @@ def route_agent_prints(log_path):
         if mod is not None:
             mod.print = agent_print
     return log
+
+
+def log_event(log, t, line):
+    """Print a run event to the terminal and write it to agent_log.txt with the mission time."""
+    print(line)
+    if log is not None:
+        log.write(f"{t:9.2f} {line.strip()}\n")
+        log.flush()
 
 
 def map_image(agents, rows, depth=None, info_lines=()):
@@ -472,7 +482,7 @@ def main(argv=None):
     t0 = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
-    driven_m, prev_odom, return_started = 0.0, None, None
+    driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
     snap_dir = os.path.join(run_dir, "snapshots")
     try:
         while True:
@@ -509,21 +519,21 @@ def main(argv=None):
                     except Exception as e:
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:
-                            print(f"  [CAMERA] depth frame failed: {e}")
+                            log_event(agent_log, t, f"  [CAMERA] depth frame failed: {e}")
                     if not calibrating and not depth.fit_reported:
                         depth.fit_reported = True
                         if depth.fit:
-                            print(f"  [CAMERA] floor plane fitted: camera {depth.fit['height_m']:.3f} m above the "
-                                  f"floor, tilted {depth.fit['pitch_deg']:+.1f} deg, {depth.fit['inliers']} floor "
-                                  f"points, rms {depth.fit['rms_m'] * 1000:.0f} mm")
+                            log_event(agent_log, t, f"  [CAMERA] floor plane fitted: camera {depth.fit['height_m']:.3f} m above the "
+                                      f"floor, tilted {depth.fit['pitch_deg']:+.1f} deg, {depth.fit['inliers']} floor "
+                                      f"points, rms {depth.fit['rms_m'] * 1000:.0f} mm")
                         elif depth.cam.rejected:
-                            print(f"  [CAMERA] floor fit REJECTED: {depth.cam.rejected['height_m']:.3f} m, "
-                                  f"{depth.cam.rejected['pitch_deg']:+.1f} deg is impossible for the mounted camera "
-                                  f"({depth.cam.mount_h:.2f} m, {depth.cam.mount_pitch:+.1f} deg); something in front "
-                                  f"of the camera or a sloped floor at the start? Using the mounted values.")
+                            log_event(agent_log, t, f"  [CAMERA] floor fit REJECTED: {depth.cam.rejected['height_m']:.3f} m, "
+                                      f"{depth.cam.rejected['pitch_deg']:+.1f} deg is impossible for the mounted camera "
+                                      f"({depth.cam.mount_h:.2f} m, {depth.cam.mount_pitch:+.1f} deg); something in front "
+                                      f"of the camera or a sloped floor at the start? Using the mounted values.")
                         else:
-                            print(f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
-                                  f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
+                            log_event(agent_log, t, f"  [CAMERA] no floor fit (no depth/camera_info, or floor not visible): using profile "
+                                      f"values {depth.cam.height_m:.2f} m, {depth.cam.pitch_deg:+.1f} deg - not measured")
                     depth.layer.apply(mapping.grid)
                 # Footprint clearing (Nav2 obstacle layer): the robot stands here, so these cells are free. The driven strip
                 # is remembered for the recovery rung "clear".
@@ -546,8 +556,14 @@ def main(argv=None):
                 if return_started is None and frontier.return_point is not None and t > args.max_time - need:
                     return_started = t
                     frontier.force_return = True
-                    print(f"  [RETURN] {args.max_time - t:.0f} s left, {math.hypot(pz.x, pz.y):.1f} m from the start: "
-                          f"returning now")
+                    log_event(agent_log, t, f"  [RETURN] {args.max_time - t:.0f} s left, {math.hypot(pz.x, pz.y):.1f} m from the start: "
+                              f"returning now")
+                # End temporary recovery backoff once the robot moves >= 1 m away or 20 s elapse (16 Dec: P4)
+                if frontier.temp_return and retreat is not None and (
+                        math.hypot(pz.x - retreat[0], pz.y - retreat[1]) >= 1.0 or t - retreat[2] >= 20.0):
+                    frontier.temp_return = False
+                    retreat = None
+                    log_event(agent_log, t, "  [RECOVERY] moved away from where it was stuck: exploring again")
                 if step % 10 == 0:
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
@@ -555,16 +571,18 @@ def main(argv=None):
                 act = recovery.step(t, pz.x, pz.y, active=drive and t >= calib and not getattr(frontier, "returned", False))
                 if act == "clear":
                     n = recovery_clear(mapping.grid, depth, frontier, driven, pz)
-                    print(f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
-                          f"failed targets forgiven; replanning")
+                    log_event(agent_log, t, f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
+                              f"failed targets forgiven; replanning")
                 elif act == "return":
-                    frontier.force_return = True
-                    print("  [RECOVERY] still stuck after clear and spin: returning to the start along the "
-                          "driven path")
+                    frontier.temp_return = True
+                    retreat = (pz.x, pz.y, t)
+                    log_event(agent_log, t, "  [RECOVERY] still stuck after clear and spin: backing off along the way home for up to "
+                              "20 s")
                 elif recovery.fired == "spin":
-                    print("  [RECOVERY] still no progress: turning once round to look again")
+                    log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
                 if act == "spin":
                     locomotion.robot.turn_in_place(SPIN_W)
+                    locomotion.state_str = "RECOVERY_SPIN"
                 else:
                     step_agent(locomotion, t, errors)
                 if step % 10 == 0:
@@ -591,7 +609,7 @@ def main(argv=None):
                     last_status = t
                     m = measurements(locomotion.robot, depth, mapping.grid, rows, driven_m, slam.pose_estimator.pose)
                     tgt = bus.get_latest("frontier/target")
-                    goal = "returning to start" if return_started is not None or frontier.state == "MISSION_COMPLETE" \
+                    goal = "returning to start" if return_started is not None or frontier.temp_return or (frontier.state == "MISSION_COMPLETE" and not frontier.keep_exploring) \
                         else (f"exploring, target ({tgt.target_wx:+.1f}, {tgt.target_wy:+.1f})" if tgt else "exploring")
                     status.clear()
                     status.update({"run": run_id, "t_s": round(t), "goal": goal, "motion": locomotion.state_str,
