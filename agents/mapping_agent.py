@@ -25,6 +25,7 @@ class MappingAgent(BaseAgent):
         # Ray-cast every Nth scan point. 24 suits the depth camera (thousands of points per frame); a 2D lidar sends a
         # few hundred, so ros2_main sets 1.
         self.ray_sample_rate = 24
+        self.min_door_dist: Optional[int] = None
         self.step_counter = 0
 
         # Persistent Room & Semantic Entity Identity Tracking
@@ -160,8 +161,8 @@ class MappingAgent(BaseAgent):
         door_mask[:, 0:3] = 0
         door_mask[:, -3:] = 0
 
-        # Require navigable clearance (>= 25cm on 5cm grid so A* can pass through)
-        min_door_dist = 5 if self.grid.res <= 0.06 else 3
+        # Require navigable clearance (>= 25cm on 5cm grid so A* can pass through, or min_door_dist override on LIMO)
+        min_door_dist = self.min_door_dist if self.min_door_dist is not None else (5 if self.grid.res <= 0.06 else 3)
         door_mask &= (dist_transform >= min_door_dist).astype(np.uint8)
 
         num_d, d_labels, d_stats, d_cents = cv2.connectedComponentsWithStats(door_mask)

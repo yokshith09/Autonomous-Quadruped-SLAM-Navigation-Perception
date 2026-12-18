@@ -138,6 +138,8 @@ def main():
                     help="pocket like robot run limo_20261217_131439: start 1.0,1.0 facing +x with a wall 0.04 m from "
                          "the left side and a block 0.13 m ahead of the bumper; the way out is backwards")
     ap.add_argument("--trap-drive-in", action="store_true", help="with --trap: start 0.70 m back (clear of the walls), facing the pocket")
+    ap.add_argument("--doors", action="store_true",
+                    help="three rooms joined by 0.75 m and 0.65 m doorways (open problem O1)")
     ap.add_argument("--start", default=None, help="start pose x,y,yaw_deg (default 1.0,1.0,17); e.g. 0.35,1.0,90 puts "
                     "the robot 0.35 m from the left wall, like the robot runs 164553/164745/164921 that failed early")
     args = ap.parse_args()
@@ -148,24 +150,33 @@ def main():
     from nav_msgs.msg import Odometry
     from geometry_msgs.msg import Twist
 
-    segs = np.array(WALLS, dtype=float)
-    low = [] if args.no_low_obstacle else LOW
+    walls = list(WALLS)
+    low = [] if args.no_low_obstacle else list(LOW)
+    if args.doors:
+        # 8.0 x 4.0 m floor split by inner walls at x = 2.6 (0.75 m door) and x = 5.3 (0.65 m door).
+        walls = [((0, 0), (8, 0)), ((8, 0), (8, 4)), ((8, 4), (0, 4)), ((0, 4), (0, 0)),
+                 ((2.6, 0), (2.6, 1.625)), ((2.6, 2.375), (2.6, 4)),
+                 ((5.3, 0), (5.3, 1.675)), ((5.3, 2.325), (5.3, 4))]
+        low = [] if args.no_low_obstacle else [
+            ((3.7, 0.6), (4.1, 0.6)), ((4.1, 0.6), (4.1, 1.0)), ((4.1, 1.0), (3.7, 1.0)), ((3.7, 1.0), (3.7, 0.6))
+        ]
     if args.trap:
-        WALLS.extend([((0.55, 1.15), (1.45, 1.15)),                                   # left wall, 0.04 m from the body
+        walls.extend([((0.55, 1.15), (1.45, 1.15)),                                   # left wall, 0.04 m from the body
                       ((1.26, 0.75), (1.26, 1.15)), ((1.26, 0.75), (1.45, 0.75)),     # block 0.10 m ahead of the bumper
                       ((1.45, 0.75), (1.45, 1.15))])
-    solid = np.array(WALLS + low, dtype=float)   # what the robot can bump into
     t_start = time.monotonic()
 
     def tall_now():
         extra = clutter_segs(time.monotonic() - t_start) if args.clutter else []
-        return np.array(WALLS + extra, dtype=float), np.array(WALLS + low + extra, dtype=float)
+        return np.array(walls + extra, dtype=float), np.array(walls + low + extra, dtype=float)
     rng = np.random.default_rng(0)
 
     class Mock(Node):
         def __init__(self):
             super().__init__("limo_mock")
             self.x, self.y, self.yaw = START
+            if args.doors:
+                self.x, self.y, self.yaw = 1.0, 2.0, 0.0
             if args.trap:
                 self.x, self.y, self.yaw = 1.0, 1.0, 0.0   # inside the pocket; behind it is never-seen floor
             if args.trap_drive_in:

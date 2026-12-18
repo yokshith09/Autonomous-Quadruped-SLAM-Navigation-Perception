@@ -5,7 +5,10 @@
  "gyro_calibration_s": 5.0,
  "manhattan_gain": 0.0,
  "narrow_gaps": true,
+ "graded_cost": true,
  "clearance_m": 0.3,
+ "narrow_clearance_m": 0.15,
+ "min_door_dist": 4,
  "room_sweep": true,
  "no_corner_cut": true,
  "keep_exploring": true,
@@ -17,7 +20,8 @@
  "camera_x_m": 0.1,
  "camera_height_m": 0.186,
  "camera_pitch_deg": 0.0,
+ "camera_max_range_m": 1.8,
+ "camera_near_lidar_m": 0.1,
  "camera_mark_ttl_s": 30,
- "narrow_clearance_m": 0.2,
  "camera_note": "height and tilt: median of 8 floor fits on the robot, 16 Dec 2026 (0.177-0.193 m, -1.7..+2.1 deg); a start fit more than 4 cm / 5 deg away is rejected"
 }

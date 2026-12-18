@@ -13,6 +13,7 @@ Results: runs/limo_<YYYYMMDD_HHMMSS>/ (summary.json, trajectory.csv, map, knowle
 """
 import argparse
 import builtins
+from collections import deque
 import json
 import math
 import os
@@ -27,7 +28,7 @@ from agents import (MessageBus, SLAMAgent, MappingAgent, FrontierAgent, Planning
                     SupervisorAgent)
 from agents.lidar_perception_agent import LidarPerceptionAgent
 from core import limo
-from core.depth import DepthObstacles, CameraLayer, depth_to_metres
+from core.depth import DepthObstacles, CameraLayer, depth_to_metres, filter_near_lidar
 from core.recovery import Recovery, SPIN_W
 from core import planner as planner_module
 
@@ -118,13 +119,17 @@ def build_agents(bus, io, profile, args):
     supervisor.announce_objects = False      # one line per blob flooded the terminal
 
     planner_module.NARROW_GAPS = bool(profile.get("narrow_gaps", False))
+    planner_module.GRADED_COST = bool(profile.get("graded_cost", False))
     # Clearance from obstacles to the robot's centre. The planner default (0.20 m) was set for the small quadruped; the
     # LIMO's half-diagonal is 0.195 m (322 x 220 mm), so it needs more.
     cells = int(round(float(profile.get("clearance_m", 0.30)) / GRID_RES))
     planner_module.CLEARANCE_CELLS = cells
-    # Graded margin: the planner tries clearance_m first and, only when no route exists, narrow_clearance_m (the LIMO's
-    # half-diagonal is 0.195 m, so 0.20 m still clears the body).
-    planner_module.NARROW_CLEARANCE_CELLS = int(round(float(profile.get("narrow_clearance_m", 0.20)) / GRID_RES))
+    narrow_cells = int(round(float(profile.get("narrow_clearance_m", 0.15)) / GRID_RES))
+    planner_module.NARROW_CLEARANCE_CELLS = narrow_cells
+    planner_module.LETHAL_CLEARANCE_CELLS = narrow_cells
+    planner_module.SOFT_CLEARANCE_M = float(profile.get("clearance_m", 0.30)) + GRID_RES
+    if "min_door_dist" in profile:
+        mapping.min_door_dist = int(profile["min_door_dist"])
     frontier.room_sweep = bool(profile.get("room_sweep", True))
     frontier.no_corner_cut = bool(profile.get("no_corner_cut", False))
     frontier.keep_exploring = bool(profile.get("keep_exploring", False))
@@ -182,13 +187,48 @@ def step_agent(agent, t, errors):
         AGENT_MS.setdefault(type(agent).__name__, []).append((time.perf_counter() - t0) * 1000.0)
 
 
+def msg_stamp_s(m):
+    """ROS header stamp in seconds, or None when unavailable/zero."""
+    st = getattr(getattr(m, "header", None), "stamp", None)
+    if st is None:
+        return None
+    s = st.sec + st.nanosec * 1e-9
+    return s if s > 0.0 else None
+
+
+def lookup_pose(pose_hist, stamp_s, max_age_s=0.40):
+    """Interpolate (x, y, yaw, yaw_rate) from pose_hist at stamp_s, or return None if unavailable/stale."""
+    if not pose_hist or stamp_s is None:
+        return None
+    if stamp_s < pose_hist[0][0] - 0.10 or stamp_s > pose_hist[-1][0] + 0.15 or pose_hist[-1][0] - stamp_s > max_age_s:
+        return None
+    if stamp_s <= pose_hist[0][0]:
+        _, x, y, yaw, wz = pose_hist[0]
+        return x, y, yaw, abs(wz)
+    if stamp_s >= pose_hist[-1][0]:
+        _, x, y, yaw, wz = pose_hist[-1]
+        return x, y, yaw, abs(wz)
+    for idx in range(len(pose_hist) - 1, 0, -1):
+        t0, x0, y0, yaw0, wz0 = pose_hist[idx - 1]
+        t1, x1, y1, yaw1, wz1 = pose_hist[idx]
+        if t0 <= stamp_s <= t1:
+            dt = t1 - t0
+            a = 0.0 if dt <= 1e-6 else (stamp_s - t0) / dt
+            dyaw = (yaw1 - yaw0 + math.pi) % (2.0 * math.pi) - math.pi
+            rate = max(abs(wz0), abs(wz1), 0.0 if dt <= 1e-6 else abs(dyaw) / dt)
+            return x0 + a * (x1 - x0), y0 + a * (y1 - y0), limo.norm_angle(yaw0 + a * dyaw), rate
+    return None
+
+
 class DepthInput:
     """Depth camera -> camera obstacle layer of the map (core/depth.py). Fed from the ROS callbacks, stepped by the loop."""
 
     def __init__(self, profile, grid):
         self.cam = DepthObstacles(cam_x=float(profile.get("camera_x_m", 0.10)),
                                   height_m=float(profile.get("camera_height_m", 0.15)),
-                                  pitch_deg=float(profile.get("camera_pitch_deg", 0.0)))
+                                  pitch_deg=float(profile.get("camera_pitch_deg", 0.0)),
+                                  max_range=float(profile.get("camera_max_range_m", 1.8)))
+        self.cam_near_lidar_m = float(profile.get("camera_near_lidar_m", 0.10))
         self.layer = CameraLayer(grid.grid_log_odds.shape)
         self.grid = grid
         self.msg, self.seq, self.done_seq = None, 0, 0
@@ -209,18 +249,24 @@ class DepthInput:
         if self.cam.K is None:
             self.cam.set_intrinsics(list(m.k))
 
-    def step(self, pose, calibrating, t=0.0):
+    def step(self, pose, calibrating, t=0.0, pose_hist=None, wz=0.0):
         """Process the newest frame once. While the robot stands still at the start, fit the floor plane."""
         prev = self._last_yaw_t
         self._last_yaw_t = (pose.yaw, t)
         if self.msg is None or self.seq == self.done_seq or self.cam.K is None:
             return False
         self.done_seq = self.seq
-        # Projecting an older depth frame with current pose while turning smears walls across doorways.
-        if not calibrating and turning_too_fast(prev, pose.yaw, t, self.max_turn_rate):
+        m = self.msg
+        looked = lookup_pose(pose_hist, msg_stamp_s(m))
+        if looked is not None:
+            px, py, pyaw, pwz = looked
+        else:
+            px, py, pyaw, pwz = pose.x, pose.y, pose.yaw, abs(wz)
+        # Skip depth frames captured while turning fast so lagged frames cannot smear across doorways.
+        if not calibrating and (pwz > self.max_turn_rate
+                                or (looked is None and turning_too_fast(prev, pose.yaw, t, self.max_turn_rate))):
             self.skipped_turning += 1
             return False
-        m = self.msg
         d = depth_to_metres(m.data, m.height, m.width, m.step, m.encoding)
         if d is None:
             return False
@@ -231,10 +277,11 @@ class DepthInput:
             return False
         obs, floor = self.cam.split(d)
         self.frames += 1
-        self.last_obstacles = len(obs)
-        c, s = math.cos(pose.yaw), math.sin(pose.yaw)
-        to_w = lambda q: np.column_stack([c * q[:, 0] - s * q[:, 1] + pose.x, s * q[:, 0] + c * q[:, 1] + pose.y])
-        self.layer.update(self.grid, to_w(obs), to_w(floor), t=t)
+        c, s = math.cos(pyaw), math.sin(pyaw)
+        to_w = lambda q: np.column_stack([c * q[:, 0] - s * q[:, 1] + px, s * q[:, 0] + c * q[:, 1] + py])
+        obs_w = filter_near_lidar(self.grid, to_w(obs), self.layer.occupied(), self.cam_near_lidar_m)
+        self.last_obstacles = len(obs_w)
+        self.layer.update(self.grid, obs_w, to_w(floor), t=t)
         self.last_frame_t = t
         return True
 
@@ -565,6 +612,7 @@ def main(argv=None):
     escape = None
     last_escape_end = -1e9
     escapes = 0
+    pose_hist = deque(maxlen=128)
     snap_dir = os.path.join(run_dir, "snapshots")
     try:
         while True:
@@ -591,17 +639,24 @@ def main(argv=None):
                 if perception._seen_seq != seq:   # SLAM and mapping only on a new scan; odometry accumulates between
                     step_agent(slam, t, errors)
                     step_agent(mapping, t, errors)
+                pz_now = slam.pose_estimator.pose
+                wz_now = getattr(io, "imu_wz", 0.0) - getattr(slam, "gyro_bias", 0.0)
+                stamp_now = getattr(io, "sensor_stamp", None)
+                pose_hist.append((
+                    stamp_now if stamp_now is not None else t,
+                    pz_now.x + slam.accum_odom_dx,
+                    pz_now.y + slam.accum_odom_dy,
+                    limo.norm_angle(pz_now.yaw + slam.accum_odom_dyaw),
+                    wz_now,
+                ))
                 if depth is not None:
                     calibrating = t < calib
                     try:
-                        # Not while turning fast: a frame is a few tens of ms old, and at 0.8 rad/s that is 2-3 deg,
-                        # which put camera walls beside the lidar walls (mock run limo_20261212_000330).
-                        if abs(io.last_cmd[1]) <= 0.3:
-                            dt0 = time.perf_counter()
-                            try:
-                                depth.step(slam.pose_estimator.pose, calibrating, t)
-                            finally:
-                                AGENT_MS.setdefault("Depth", []).append((time.perf_counter() - dt0) * 1000.0)
+                        dt0 = time.perf_counter()
+                        try:
+                            depth.step(pz_now, calibrating, t, pose_hist=pose_hist, wz=wz_now)
+                        finally:
+                            AGENT_MS.setdefault("Depth", []).append((time.perf_counter() - dt0) * 1000.0)
                     except Exception as e:
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:

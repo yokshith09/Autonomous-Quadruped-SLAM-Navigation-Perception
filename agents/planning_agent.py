@@ -103,13 +103,18 @@ class PlanningAgent(BaseAgent):
         t_p0 = time.perf_counter()
         opt = bool(getattr(self.latest_target, "optimistic", False))
         narrow_first = bool(getattr(self.latest_target, "narrow_first", False)) and planner.NARROW_GAPS
-        cells = planner.NARROW_CLEARANCE_CELLS if narrow_first else planner.CLEARANCE_CELLS
-        world_path = a_star_search(self.grid, (start_gx, start_gy), (goal_gx, goal_gy), smooth=False, allow_unknown=opt,
-                                   clearance_cells=cells)
-        if not world_path and planner.NARROW_GAPS and not narrow_first:  # only through a gap the normal margin closes
-            cells = planner.NARROW_CLEARANCE_CELLS
+        if planner.GRADED_COST:
+            cells = planner.LETHAL_CLEARANCE_CELLS
             world_path = a_star_search(self.grid, (start_gx, start_gy), (goal_gx, goal_gy), smooth=False,
-                                       clearance_cells=cells, allow_unknown=opt)
+                                       allow_unknown=opt, clearance_cells=cells)
+        else:
+            cells = planner.NARROW_CLEARANCE_CELLS if narrow_first else planner.CLEARANCE_CELLS
+            world_path = a_star_search(self.grid, (start_gx, start_gy), (goal_gx, goal_gy), smooth=False,
+                                       allow_unknown=opt, clearance_cells=cells)
+            if not world_path and planner.NARROW_GAPS and not narrow_first:  # only through a gap the normal margin closes
+                cells = planner.NARROW_CLEARANCE_CELLS
+                world_path = a_star_search(self.grid, (start_gx, start_gy), (goal_gx, goal_gy), smooth=False,
+                                           clearance_cells=cells, allow_unknown=opt)
         if not world_path:
             print(f"  [PLANNER] Target ({self.latest_target.target_wx:.2f}, {self.latest_target.target_wy:.2f}) unreachable! Blacklisting & replanning...")
             self.bus.publish("mission/event", MissionEventMsg(

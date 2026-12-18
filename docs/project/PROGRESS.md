@@ -542,3 +542,33 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   19.4 m; closed trap 0 touches, 0 m (no way out); clutter 3 touches, all on the walking person's path at x ~2.8
   (earlier batches 0-6 there, timing-dependent), not home. Driven distance in open/trap-in dropped from ~24-25 m to
   ~19-20 m: escapes take time; to be judged on the robot.
+
+## 2026-12-18 (O1): graded costmap and cleaner depth projection for 65-95 cm doorways
+- Problem O1: on saved 17 Dec robot maps (`limo_reach`), doorways closed at 20 cm (`151544` 4/1583, `152808` 24/2782,
+  `154803` 0/5663). Even with `--no-camera`, `151544` (15/2297 at 20 cm -> 753/2297 at 15 cm) and `152808` (32/3755 ->
+  1900/3755) needed 15 cm lethal clearance; meanwhile camera smears (54% > 10 cm from lidar) closed `151544`/`152808`/
+  `154803` even at 15 cm because `DepthInput.step` projected with current pose and checked 20 Hz yaw diffs on a 10 Hz
+  SLAM pose (letting lagged turn frames leak in when `last_cmd[1]` dropped).
+- Fixes (LIMO profile only; simulator defaults unchanged):
+  - Shared graded costmap (`core/planner.py`, `agents/frontier_agent.py`, `agents/planning_agent.py`, `config/scenes/limo.json`):
+    lethal radius `0.15 m` (3 cells, > 0.11 m half-width + 4 cm) with linear soft cost out to `0.30 m` edge clearance
+    (`SOFT_CLEARANCE_M = 0.35 m` center-to-center, `SOFT_COST_WEIGHT = 4.0`), shared by A*, `smooth_path` (no shortcutting
+    into the soft zone unless the A* segment is already there), and a compiled Numba Dijkstra kernel (`_dijkstra_kernel`)
+    in `FrontierAgent`; `MappingAgent.min_door_dist = 4` on LIMO.
+  - Timestamped depth pose + lidar suppression (`core/limo.py`, `core/depth.py`, `ros2_main.py`): interpolate pose and
+    check turn rate (> 0.35 rad/s) at each depth frame's `header.stamp` from a 20 Hz pose buffer; drop camera obstacle
+    hits within `0.10 m` of existing lidar walls (`filter_near_lidar`); `camera_max_range_m = 1.8`.
+  - Added `--doors` scenario (0.75 m and 0.65 m gaps across 3 rooms) to `evaluation/limo_mock.py`.
+- Verified:
+  - Saved maps (`GRADED_COST=True`, no camera smear): `151544` 27/60 frontiers (17.4 m2), `152808` 48/82 (23.8 m2),
+    `154803` 34/128 (33.3 m2), `155602` 65/144 (47.8 m2).
+  - Tests: 142 passed (Python 3.12); Python 3.8 `py_compile` clean.
+  - Mock 300 s (`scripts/limo_mock_par.sh`, before `599dae3` -> after O1):
+    - `open`: 0 -> 0 touches, 286.6 -> 281.9 s (home), 38.94 -> 37.87 m, safety stops 53 -> 5, longest stall 10.1 -> 13.7 s.
+    - `wall` (`--start 0.25,1.0,0`): 0 -> 0 touches, not home -> home (286.9 s), 29.59 -> 38.12 m, visited 11.6 -> 18.9 m2.
+    - `trapin`: 0 -> 0 touches, 294.6 s home -> 300 s (returning), 39.44 -> 37.10 m.
+    - `clut` (3 runs after vs 1 before): 33 -> 0 / 42 / 0 touches (all 42 in `clut2` at `x=2.86, y=1.82` on the walking
+      person's path while `v=0`, 0 chair-leg touches in all 3 runs); `clut1` returned home in 298.9 s (visited 13.8 m2).
+    - `doors` (new, 2 runs): 0 / 0 touches, 30.9 / 27.1 m2 mapped, 31.48 / 34.58 m driven, passed both 0.75 m and 0.65 m
+      doors to `x = 6.19 / 6.50 m` (Room 3), ran out of 300 s while returning (O3).
+- Not yet tested on the real robot (next: S4 room-to-room doorway check).

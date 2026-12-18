@@ -357,6 +357,8 @@ def make_io(scan_topic="/scan", odom_topic="/odom", imu_topic="/imu", cmd_topic=
             self.scan_seq = 0
             self.odom_pose = None
             self.imu_quat = None
+            self.imu_wz = 0.0
+            self.sensor_stamp = None
             self._gyro_acc = 0.0
             self._imu_t = None
             self.last_rx = {"scan": None, "odom": None, "imu": None}
@@ -368,23 +370,34 @@ def make_io(scan_topic="/scan", odom_topic="/odom", imu_topic="/imu", cmd_topic=
             self._pub = self.create_publisher(Twist, cmd_topic, 10) if drive else None
             self._Twist = Twist
 
+        def _note_stamp(self, m):
+            st = getattr(getattr(m, "header", None), "stamp", None)
+            if st is not None:
+                s = st.sec + st.nanosec * 1e-9
+                if s > 0.0:
+                    self.sensor_stamp = s
+
         def _on_scan(self, m):
+            self._note_stamp(m)
             self.scan = m
             self.scan_seq += 1
             self.last_rx["scan"] = time.monotonic()
 
         def _on_odom(self, m):
+            self._note_stamp(m)
             p, q = m.pose.pose.position, m.pose.pose.orientation
             self.odom_pose = (p.x, p.y, yaw_from_quat(q.x, q.y, q.z, q.w))
             self.last_rx["odom"] = time.monotonic()
 
         def _on_imu(self, m):
+            self._note_stamp(m)
             now = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
             if now <= 0.0:
                 now = time.monotonic()
             if self._imu_t is not None and 0.0 < now - self._imu_t < 0.5:
                 self._gyro_acc += m.angular_velocity.z * (now - self._imu_t)
             self._imu_t = now
+            self.imu_wz = float(m.angular_velocity.z)
             q = m.orientation
             self.imu_quat = (q.x, q.y, q.z, q.w)
             self.last_rx["imu"] = time.monotonic()

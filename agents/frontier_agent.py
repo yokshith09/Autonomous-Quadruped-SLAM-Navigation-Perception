@@ -1,5 +1,6 @@
 """Frontier Exploration Agent: Geodesic-Wavefront Topological Next-Best-View (GW-NBV) with Monotonic Angular Sweep."""
 import math
+import heapq
 from collections import deque
 import cv2
 import numpy as np
@@ -48,8 +49,67 @@ if njit is not None:
                         qx[tail % cap], qy[tail % cap] = nx, ny
                         tail += 1
         return dist
+
+    @njit(cache=True)
+    def _dijkstra_kernel(free_mask, penalty, sx, sy, step, diag, dist, no_corner_cut=False):
+        """Compiled binary-heap Dijkstra for graded wall-clearance costs; matches Python heapq fallback."""
+        h, w = free_mask.shape
+        cap = 8 * h * w
+        hd = np.empty(cap, np.float32)
+        hx = np.empty(cap, np.int32)
+        hy = np.empty(cap, np.int32)
+        closed = np.zeros((h, w), np.uint8)
+        ddx = (-1, 1, 0, 0, -1, -1, 1, 1)
+        ddy = (0, 0, -1, 1, -1, 1, -1, 1)
+        n = 1
+        hd[0], hx[0], hy[0] = np.float32(0.0), sx, sy
+        while n > 0:
+            cd = hd[0]
+            cx, cy = hx[0], hy[0]
+            n -= 1
+            if n > 0:
+                ld, lx, ly = hd[n], hx[n], hy[n]
+                i = 0
+                while True:
+                    l = 2 * i + 1
+                    if l >= n:
+                        break
+                    r = l + 1
+                    best = r if r < n and hd[r] < hd[l] else l
+                    if hd[best] < ld:
+                        hd[i], hx[i], hy[i] = hd[best], hx[best], hy[best]
+                        i = best
+                    else:
+                        break
+                hd[i], hx[i], hy[i] = ld, lx, ly
+            if closed[cy, cx]:
+                continue
+            closed[cy, cx] = 1
+            for k in range(8):
+                nx, ny = cx + ddx[k], cy + ddy[k]
+                if 0 <= nx < w and 0 <= ny < h and free_mask[ny, nx] and not closed[ny, nx]:
+                    if no_corner_cut and k >= 4 and not (free_mask[cy, nx] and free_mask[ny, cx]):
+                        continue
+                    base = step if k < 4 else diag
+                    nd = np.float32(cd + base * (np.float32(1.0) + penalty[ny, nx]))
+                    if nd < dist[ny, nx]:
+                        dist[ny, nx] = nd
+                        if n >= cap:
+                            raise RuntimeError("dijkstra heap overflow")
+                        i = n
+                        n += 1
+                        while i > 0:
+                            p = (i - 1) >> 1
+                            if nd < hd[p]:
+                                hd[i], hx[i], hy[i] = hd[p], hx[p], hy[p]
+                                i = p
+                            else:
+                                break
+                        hd[i], hx[i], hy[i] = nd, nx, ny
+        return dist
 else:
     _wavefront_kernel = None
+    _dijkstra_kernel = None
 
 MAP_EDGE_CELLS = 3          # frontiers this close to the map window's edge open onto space outside the map
 MIN_GLOBAL_AREA = 10       # cells: a smaller frontier is only worth a trip if it is near
@@ -233,11 +293,16 @@ class FrontierAgent(BaseAgent):
         """
         h, w = self.grid.height, self.grid.width
         occ = (self.grid.grid_log_odds > self.grid.thresh_occ).astype(np.uint8)
-        cells = planner.NARROW_CLEARANCE_CELLS if planner.NARROW_GAPS else planner.CLEARANCE_CELLS
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells))
-        inflated = cv2.dilate(occ, kernel, iterations=1)
-        clear_margin_near(inflated, occ, start_gx, start_gy)  # same rule as the planner: margins do not trap the robot
-        planner.open_driven(inflated, occ)                    # same rule as the planner: driven floor stays open
+        if planner.GRADED_COST:
+            inflated, dist_to_wall = planner.graded_masks(self.grid, occ, start=(start_gx, start_gy))
+            penalty = planner.graded_penalty_grid(dist_to_wall, self.grid.res)
+        else:
+            cells = planner.NARROW_CLEARANCE_CELLS if planner.NARROW_GAPS else planner.CLEARANCE_CELLS
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells))
+            inflated = cv2.dilate(occ, kernel, iterations=1)
+            clear_margin_near(inflated, occ, start_gx, start_gy)  # same rule as the planner: margins do not trap the robot
+            planner.open_driven(inflated, occ)                    # same rule as the planner: driven floor stays open
+            penalty = None
 
         # Snap start outside inflation margin if robot is close to a wall
         sx, sy = start_gx, start_gy
@@ -272,6 +337,28 @@ class FrontierAgent(BaseAgent):
         # Only traverse known free space (or immediate robot footprint) outside inflated walls
         free_mask = (self.grid.grid_log_odds <= self.grid.thresh_free) & (inflated == 0)
         free_mask[sy, sx] = True
+
+        if penalty is not None:
+            if _dijkstra_kernel is not None:
+                return _dijkstra_kernel(free_mask, penalty, sx, sy, np.float32(res), np.float32(diag_res), dist_map,
+                                        bool(self.no_corner_cut)), inflated
+            pq = [(0.0, sx, sy)]
+            closed = set()
+            while pq:
+                cd, cx, cy = heapq.heappop(pq)
+                if (cx, cy) in closed:
+                    continue
+                closed.add((cx, cy))
+                for dx, dy, step_c in neighbors:
+                    nx, ny = cx + dx, cy + dy
+                    if 0 <= nx < w and 0 <= ny < h and free_mask[ny, nx] and (nx, ny) not in closed:
+                        if self.no_corner_cut and dx != 0 and dy != 0 and not (free_mask[cy, nx] and free_mask[ny, cx]):
+                            continue
+                        nd = np.float32(cd + step_c * (np.float32(1.0) + penalty[ny, nx]))
+                        if nd < dist_map[ny, nx]:
+                            dist_map[ny, nx] = nd
+                            heapq.heappush(pq, (float(nd), nx, ny))
+            return dist_map, inflated
 
         if _wavefront_kernel is not None:
             # 87 % of a decision in pure Python (306 of 351 ms on the run-4 map)

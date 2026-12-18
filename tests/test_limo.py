@@ -870,7 +870,8 @@ def test_limo_profile_narrow_clearance():
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "scenes", "limo.json")
     with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
-    assert cfg["narrow_clearance_m"] == 0.2
+    assert cfg["graded_cost"] is True
+    assert cfg["narrow_clearance_m"] == 0.15
 
 
 def test_score_frontiers_prefers_ahead_with_turn_cost():
@@ -943,3 +944,92 @@ def test_fit_floor_rejects_noisy_plane_with_rms():
     assert cam.fit_floor(noisy) is None
     assert cam.rejected is not None and "rms_m" in cam.rejected and cam.rejected["rms_m"] > 0.006
     assert abs(cam.height_m - 0.18) < 1e-9 and abs(cam.pitch_deg - 5.0) < 1e-9
+
+
+def test_graded_cost_passes_narrow_door_and_stays_clear_in_open():
+    from agents import FrontierAgent
+    import agents.frontier_agent as fam
+    from core import planner
+    from core.grid import BayesianOccupancyGrid
+
+    grid = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    wx, _ = grid.world_to_grid(0.0, 0.0)
+    gy0 = grid.world_to_grid(0.0, -0.20)[1]
+    grid.grid_log_odds[:, wx] = grid.l_max
+    grid.grid_log_odds[gy0:gy0 + 8, wx] = grid.l_min   # 0.40 m free gap (closed by 0.20 m flat margin)
+
+    saved_graded = planner.GRADED_COST
+    try:
+        planner.GRADED_COST = False
+        assert planner.a_star_search(grid, grid.world_to_grid(-1.5, 0.0), grid.world_to_grid(1.5, 0.0),
+                                     clearance_cells=4) == []
+
+        planner.GRADED_COST = True
+        s = grid.world_to_grid(-1.5, 0.0)
+        g = grid.world_to_grid(1.5, 0.0)
+        path = planner.a_star_search(grid, s, g)
+        assert path and path[-1][0] > 1.3
+        fa = FrontierAgent(MessageBus(), grid_ref=grid)
+        dist_numba, _ = fa._compute_geodesic_field(*s)
+        assert np.isfinite(dist_numba[g[1], g[0]])
+        if fam._dijkstra_kernel is not None:
+            saved_k, fam._dijkstra_kernel = fam._dijkstra_kernel, None
+            try:
+                dist_py, _ = fa._compute_geodesic_field(*s)
+            finally:
+                fam._dijkstra_kernel = saved_k
+            assert np.allclose(dist_numba, dist_py, equal_nan=True)
+
+        # In open space around a single obstacle cell, smooth_path keeps >= 0.30 m clearance.
+        open_grid = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, 0.05)
+        open_grid.grid_log_odds[:] = open_grid.l_min
+        ox, oy = open_grid.world_to_grid(0.0, 0.0)
+        open_grid.grid_log_odds[oy, ox] = open_grid.l_max
+        p_open = planner.a_star_search(open_grid, open_grid.world_to_grid(-1.5, 0.0),
+                                       open_grid.world_to_grid(1.5, 0.0))
+        sp = planner.smooth_path(open_grid, p_open)
+        assert min(math.hypot(px, py) for px, py in sp) >= 0.30
+    finally:
+        planner.GRADED_COST = saved_graded
+
+
+def test_depth_input_uses_timestamped_pose_and_suppresses_lidar_walls():
+    from collections import deque
+    from core.depth import filter_near_lidar
+    from core.grid import BayesianOccupancyGrid
+    from ros2_main import DepthInput, lookup_pose
+
+    grid = BayesianOccupancyGrid(-2.0, 3.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    # Put a lidar wall at x = 2.0
+    lx, ly = grid.world_to_grid(2.0, 0.0)
+    grid.grid_log_odds[ly - 4:ly + 5, lx] = grid.l_max
+    filtered = filter_near_lidar(grid, np.array([[2.04, 0.0], [1.0, 0.0]]), np.zeros(grid.grid_log_odds.shape, bool),
+                                 radius_m=0.10)
+    assert len(filtered) == 1 and abs(filtered[0, 0] - 1.0) < 1e-9
+
+    # Depth frame stamped at t=10.0 (robot at x=0) processed when robot has moved to x=0.4 at t=10.2.
+    arr = np.full((12, 16), 1.0, dtype=np.float32)
+    msg = SimpleNamespace(data=arr.tobytes(), height=12, width=16, step=16 * 4, encoding="32FC1",
+                          header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=0)))
+    hist = deque([(10.0, 0.0, 0.0, 0.0, 0.0), (10.2, 0.4, 0.0, 0.0, 0.0)])
+    assert lookup_pose(hist, 10.0) == (0.0, 0.0, 0.0, 0.0)
+
+    di = DepthInput({}, grid)
+    di.cam.set_intrinsics([100.0, 0.0, 8.0, 0.0, 100.0, 6.0, 0.0, 0.0, 1.0])
+    for ts in (10.0, 10.02):
+        msg.header = SimpleNamespace(stamp=SimpleNamespace(sec=int(ts), nanosec=int(round((ts % 1) * 1e9))))
+        di.on_image(msg)
+        assert di.step(SimpleNamespace(x=0.4, y=0.0, yaw=0.0), False, t=10.2, pose_hist=hist, wz=0.0) is True
+    # Obstacle at cam_x(0.10) + 1.0 = 1.10 (not 1.50 from x=0.4).
+    ys, xs = np.nonzero(di.layer.occupied())
+    assert len(xs) > 0 and max(grid.grid_to_world(int(x), 0)[0] for x in xs) < 1.25
+
+    # Lagged frame captured while turning fast at t=10.4 is still skipped even after wz drops to 0 at t=10.6.
+    hist_turn = deque([(10.4, 0.4, 0.0, 0.2, 0.7), (10.6, 0.4, 0.0, 0.35, 0.0)])
+    msg_turn = SimpleNamespace(data=arr.tobytes(), height=12, width=16, step=16 * 4, encoding="32FC1",
+                               header=SimpleNamespace(stamp=SimpleNamespace(sec=10, nanosec=400_000_000)))
+    di.on_image(msg_turn)
+    assert di.step(SimpleNamespace(x=0.4, y=0.0, yaw=0.35), False, t=10.6, pose_hist=hist_turn, wz=0.0) is False
+    assert di.skipped_turning == 1

@@ -175,3 +175,22 @@ class CameraLayer:
         occ = self.occupied()
         grid.grid_log_odds[occ] = np.maximum(grid.grid_log_odds[occ], grid.l_max)
         return int(np.count_nonzero(occ))
+
+
+def filter_near_lidar(grid, pts_w, cam_occupied, radius_m=0.10):
+    """Drop camera hits within radius_m of an existing lidar-occupied cell so depth never thickens doorframes."""
+    if len(pts_w) == 0 or radius_m <= 0.0:
+        return pts_w
+    lidar_occ = (grid.grid_log_odds > grid.thresh_occ) & ~cam_occupied
+    if not np.any(lidar_occ):
+        return pts_w
+    import cv2
+    r = max(1, int(round(radius_m / grid.res)))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    near_lidar = cv2.dilate(lidar_occ.astype(np.uint8), k) > 0
+    gx = np.floor((pts_w[:, 0] - grid.x_min) / grid.res).astype(int)
+    gy = np.floor((pts_w[:, 1] - grid.y_min) / grid.res).astype(int)
+    in_bounds = (gx >= 0) & (gx < grid.width) & (gy >= 0) & (gy < grid.height)
+    keep = np.ones(len(pts_w), dtype=bool)
+    keep[in_bounds] = ~near_lidar[gy[in_bounds], gx[in_bounds]]
+    return pts_w[keep]
