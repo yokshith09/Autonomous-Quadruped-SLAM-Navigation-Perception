@@ -620,3 +620,42 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Next: robot re-test at the same start spot (with corridor/doorway clear) to confirm `loop_ms_p95 < 80 ms` and `Recovery`
   acting instead of 100 s `LOOK_AND_GO` stalls; then check `turn_clear` left-right flip latch if rocking still occurs.
 
+### 18 Dec - O1 depth floor-fit tolerance (real-robot doorway & aisle seal)
+- Real-robot runs on `c3b6ab9`:
+  - `runs/limo_20261218_162335`: `loop_ms_p95: 48.3 ms` (`FrontierAgent: 22.0 ms`, `PlanningAgent: 10.8 ms`), `294.1 s`
+    (`returned_to_start: true`, dist `0.428 m`), `25.45 m`, `55.5 m2` free, `4.7 m2` visited, `recoveries: 4x clear`,
+    `longest_stall_s: 17.4`, `0` touches — but looped in a hallway ring without entering any of the 3 rooms because
+    `floor_fit` was rejected (`0.218 m, +1.9 deg, rms 0.0091 m`) and fallback `pitch=0.0` painted `402` orange cells across
+    every doorway (`limo_reach` @ 15 cm: `21/3538` / `3.1 m2` vs `645/3723` / `26.3 m2` `--no-camera`; `498/3723` even @ 30 cm).
+  - `runs/limo_20261218_163000`: `loop_ms_p95: 39.3 ms`, `9.49 m`, `63.8 m2` free, `6.7 m2` visited, `11` recoveries,
+    `longest_stall_s: 155.2` (pinned `t=81..233` at `(-2.06, +1.05)` with a `cam=True` cell at `bx=-0.01, by=+0.14`
+    plus `lidar 0.18 m at +53 deg` blocking both `turn_clear` sides; `floor_fit` rejected `0.236 m, +4.1 deg, rms 0.0093 m`,
+    `562` orange cells; `limo_reach` @ 15 cm: `1147/4090` vs `2000/4251` `--no-camera`).
+  - `runs/limo_20261218_163527`: `loop_ms_p95: 52.6 ms`, `300.0 s`, `30.02 m`, `78.4 m2` free, `15.9 m2` visited,
+    `3` recoveries (`2x clear`, `spin`), `longest_stall_s: 27.8`; touched a low black table/chair bar (`0029.jpg`) returning
+    at `t=276..300 s`, and took mid-aisle U-turns after `floor_fit` rejection (`0.226 m, +2.8 deg, rms 0.0092 m`) painted
+    `1,644` orange cells (`limo_reach` @ 20 cm: `0/2986` vs `923/3386` `--no-camera`).
+- Pass condition: accept real Dabai tilted glossy-tile floor fits (`0.201..0.236 m, +0.8..+4.1 deg, rms 9.1..10.0 mm`) while
+  still rejecting impossible mounts (`0.288 m, +9.4 deg`) and excessive non-planar noise (`> 11 mm RMS`), keeping all
+  unit tests green and 300 s mocks safe.
+- Changes:
+  - `core/depth.py` (`fit_floor`): updated defaults `max_height_err=0.06`, `max_rms=0.011` (up from `0.04` / `0.006` set in
+    `d6a0ccd`, which rejected all 5 Dec 18 robot floor calibrations).
+  - `tests/test_limo.py`: replaced `test_fit_floor_rejects_noisy_plane_with_rms` with
+    `test_fit_floor_accepts_dabai_tile_noise_and_rejects_excessive_rms`.
+- Checks after final edit: Python 3.8 `py_compile` clean; `python -m pytest -q tests`: `144 passed`. 300 s WSL 5-way
+  parallel mock suite (`scripts/limo_mock_par.sh`):
+  - `open`: `0` collisions, `290.7 s` (returned to start), `36.15 m`, `23.6 m2` free, `19.2 m2` visited, `36` stops,
+    `12.0 s` stall, `loop_ms_p95: 100.5`.
+  - `wall`: `2` collisions (`(2.53, 1.43)` / `(2.61, 1.47)` grazing the low box corner), `284.6 s` (returned to start),
+    `37.02 m`, `24.5 m2` free, `20.4 m2` visited, `1` stop, `9.5 s` stall, `loop_ms_p95: 100.1`.
+  - `trapin`: `0` collisions, `286.7 s` (returned to start), `36.01 m`, `23.8 m2` free, `16.8 m2` visited, `0` stops,
+    `13.7 s` stall, `loop_ms_p95: 107.4`.
+  - `clut`: `2` collisions (`(2.67, 2.65)` and `(2.85, 2.90)` at `v=0.00`), `288.0 s` (returned to start), `36.22 m`,
+    `23.6 m2` free, `19.2 m2` visited, `33` stops, `13.1 s` stall, `loop_ms_p95: 141.9`.
+  - `doors`: `0` collisions, `286.7 s` (returned to start), `32.53 m`, `25.6 m2` free, `14.7 m2` visited, `8` stops,
+    `13.6 s` stall, `max_x: 3.62 m` (Room 2), `loop_ms_p95: 102.6`.
+- Next: robot re-test (check `[CAMERA] floor plane fitted:` prints instead of `REJECTED`, verify entering rooms & no orange
+  floor sealing). After robot data, address pinned `r=0.14 m` close-range trap / rear-backup (`163000`) + O2/O4.
+
+

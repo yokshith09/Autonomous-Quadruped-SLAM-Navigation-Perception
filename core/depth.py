@@ -66,13 +66,14 @@ class DepthObstacles:
     def heights(self, p):
         return p @ self.n + self.d
 
-    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.04, max_pitch_err=5.0,
-                  max_rms=0.006):
+    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.06, max_pitch_err=5.0,
+                  max_rms=0.011):
         """Fit the floor plane near the current estimate. Returns a dict (height, pitch, inliers, rms) or None.
         The camera is bolted on, so a fit more than max_height_err / max_pitch_err from the profile's mounting, or
         with residual RMS > max_rms, is rejected (kept in self.rejected) and the previous plane stays. Robot run
         limo_20261216_170020: a fit of 0.288 m / +9.4 deg (8 other runs: 0.177-0.193 m, -1.7..+2.1 deg) turned floor
-        into obstacles all round the robot, which then turned left and right on the spot for 80 s."""
+        into obstacles all round the robot, which then turned left and right on the spot for 80 s; runs on 18 Dec
+        measured 0.201-0.236 m, +0.8..+4.1 deg, rms 9.1-10.0 mm on glossy tiles (rejected at 4 cm / 6 mm)."""
         if self.K is None:
             return None
         saved = (self.n.copy(), self.d)

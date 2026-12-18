@@ -929,20 +929,35 @@ def test_pick_escape_bearing_avoids_left_wall_and_reports_all_blocked():
     assert b_all is None and free_all < 0.8
 
 
-def test_fit_floor_rejects_noisy_plane_with_rms():
+def test_fit_floor_accepts_dabai_tile_noise_and_rejects_excessive_rms():
     from core.depth import DepthObstacles
-    depth, k = _synthetic_depth(h=0.18, pitch_deg=5.0, box_half_w=0.0)
+    # Accept ~9.5 mm Dabai tile RMS and +2.8 deg / +4 cm tilted fit so floor pixels are not marked as obstacles.
+    depth_ok, k = _synthetic_depth(h=0.226, pitch_deg=2.8, box_half_w=0.0)
     rng = np.random.RandomState(0)
-    dh = rng.normal(0.0, 0.012, depth.shape).astype(np.float32)
-    v = np.mgrid[0:depth.shape[0], 0:depth.shape[1]][0]
-    ry = (v - depth.shape[0] / 2) / 120.0
+    dh_ok = rng.normal(0.0, 0.010, depth_ok.shape).astype(np.float32)
+    v = np.mgrid[0:depth_ok.shape[0], 0:depth_ok.shape[1]][0]
+    ry = (v - depth_ok.shape[0] / 2) / 120.0
+    th_ok = math.radians(2.8)
+    dz_cos_ok = math.sin(th_ok) + ry * math.cos(th_ok)
+    noisy_ok = np.where(
+        depth_ok > 0, np.maximum(0.0, (0.226 - dh_ok) / np.where(dz_cos_ok > 1e-3, dz_cos_ok, 1.0)), 0.0
+    ).astype(np.float32)
+    cam_ok = DepthObstacles(cam_x=0.1, height_m=0.186, pitch_deg=0.0, stride=2)
+    cam_ok.set_intrinsics(k)
+    fit = cam_ok.fit_floor(noisy_ok)
+    assert fit is not None and 0.006 < fit["rms_m"] <= 0.011
+    assert abs(cam_ok.height_m - 0.226) < 0.015 and abs(cam_ok.pitch_deg - 2.8) < 1.0
+
+    # Reject genuinely noisy non-planar cloud (> 11 mm RMS).
+    depth, k = _synthetic_depth(h=0.18, pitch_deg=5.0, box_half_w=0.0)
+    dh = rng.normal(0.0, 0.025, depth.shape).astype(np.float32)
     th = math.radians(5.0)
     dz_cos = math.sin(th) + ry * math.cos(th)
     noisy = np.where(depth > 0, np.maximum(0.0, (0.18 - dh) / np.where(dz_cos > 1e-3, dz_cos, 1.0)), 0.0).astype(np.float32)
     cam = DepthObstacles(cam_x=0.1, height_m=0.18, pitch_deg=5.0, stride=2)
     cam.set_intrinsics(k)
     assert cam.fit_floor(noisy) is None
-    assert cam.rejected is not None and "rms_m" in cam.rejected and cam.rejected["rms_m"] > 0.006
+    assert cam.rejected is not None and "rms_m" in cam.rejected and cam.rejected["rms_m"] > 0.011
     assert abs(cam.height_m - 0.18) < 1e-9 and abs(cam.pitch_deg - 5.0) < 1e-9
 
 
