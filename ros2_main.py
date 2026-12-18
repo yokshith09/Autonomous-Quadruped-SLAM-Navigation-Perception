@@ -435,6 +435,34 @@ def save_results(run_dir, agents, rows, summary, depth=None):
         json.dump(summary, f, indent=1)
 
 
+def step_escape(escape, pz, pts, t, robot):
+    """Run one tick of LOOK_AND_GO; aborts early after 2.5 s with no motion/turn so Recovery can act."""
+    px0, py0, pyaw0, pt0 = escape["prog"]
+    if math.hypot(pz.x - px0, pz.y - py0) >= 0.03 or abs(limo.norm_angle(pz.yaw - pyaw0)) >= 0.05:
+        escape["prog"] = (pz.x, pz.y, pz.yaw, t)
+        pt0 = t
+    err = limo.norm_angle(escape["target_yaw"] - pz.yaw)
+    aligned = abs(err) <= math.radians(10.0)
+    moved = math.hypot(pz.x - escape["start"][0], pz.y - escape["start"][1])
+    if (not aligned) and (t - pt0 >= 2.0) and not escape["tried_fwd"] and limo.clear_straight_ahead(pts):
+        escape["target_yaw"] = pz.yaw
+        escape["drive"] = True
+        escape["tried_fwd"] = True
+        escape["prog"] = (pz.x, pz.y, pz.yaw, t)
+        err, aligned = 0.0, True
+    done = (t - escape["t0"] >= 10.0
+            or (t - pt0 >= 2.5)
+            or (escape["drive"] and moved >= 0.8)
+            or (aligned and (not escape["drive"] or limo.blocked_ahead(pts))))
+    if done:
+        robot.stop_motors()
+    elif not aligned:
+        robot.turn_in_place(0.6 if err > 0.0 else -0.6)
+    elif escape["drive"]:
+        robot.drive_straight(0.10)
+    return done, moved
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--max-time", type=float, default=300.0, help="mission length in seconds (default 300)")
@@ -603,6 +631,8 @@ def main(argv=None):
     errors, rows, loop_ms = {}, [], []
     step, stale_steps, overruns = 0, 0, 0
     end_reason = "interrupted"
+    from core import planner as _planner
+    _planner.warmup()
     t0 = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
@@ -713,7 +743,7 @@ def main(argv=None):
                     frontier.temp_return = False
                     retreat = None
                     log_event(agent_log, t, "  [RECOVERY] moved away from where it was stuck: exploring again")
-                if step % 10 == 0:
+                if step % 20 == 0:
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
                     step_agent(planning, t, errors)
@@ -732,13 +762,13 @@ def main(argv=None):
                         b = 90.0 if d_pos >= d_neg else -90.0
                         free = float(max(d_pos, d_neg))
                     escape = {"target_yaw": limo.norm_angle(pz.yaw + math.radians(b)),
-                              "start": (pz.x, pz.y), "t0": t, "drive": esc_drive}
+                              "start": (pz.x, pz.y), "t0": t, "drive": esc_drive,
+                              "prog": (pz.x, pz.y, pz.yaw, t), "tried_fwd": False}
                     escapes += 1
                     log_event(agent_log, t, f"  [ESCAPE] stuck 5 s: turning to {b:+.0f} deg ({free:.1f} m free)"
                               f"{' and driving' if esc_drive else ', looking again'}")
                 act = recovery.step(t, pz.x, pz.y,
-                                    active=drive and t >= calib and not getattr(frontier, "returned", False)
-                                    and escape is None)
+                                    active=drive and t >= calib and not getattr(frontier, "returned", False))
                 if act == "clear":
                     n = recovery_clear(mapping.grid, depth, frontier, driven, pz, t=t)
                     log_event(agent_log, t, f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
@@ -749,24 +779,15 @@ def main(argv=None):
                     log_event(agent_log, t, "  [RECOVERY] still stuck after clear and spin: backing off along the way home for up to "
                               "20 s")
                 elif recovery.fired == "spin":
+                    escape = None
                     log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
                 if escape is not None:
-                    err = limo.norm_angle(escape["target_yaw"] - pz.yaw)
-                    aligned = abs(err) <= math.radians(10.0)
-                    moved = math.hypot(pz.x - escape["start"][0], pz.y - escape["start"][1])
-                    done = (t - escape["t0"] >= 10.0
-                            or (escape["drive"] and moved >= 0.8)
-                            or (aligned and (not escape["drive"] or limo.blocked_ahead(_robot_points(locomotion.robot)))))
-                    if done:
-                        locomotion.robot.stop_motors()
-                    elif not aligned:
-                        locomotion.robot.turn_in_place(0.6 if err > 0.0 else -0.6)
-                    elif escape["drive"]:
-                        locomotion.robot.drive_straight(0.10)
+                    done, moved = step_escape(escape, pz, _robot_points(locomotion.robot), t, locomotion.robot)
                     locomotion.publish_odometry_only(t, "LOOK_AND_GO")
                     locomotion.state_str = "LOOK_AND_GO"
                     if done:
-                        stall["anchor"] = (pz.x, pz.y, t)
+                        if moved >= 0.25:
+                            stall["anchor"] = (pz.x, pz.y, t)
                         old_tgt = getattr(frontier, "committed_target", None)
                         frontier.committed_target = None
                         if old_tgt is not None and hasattr(frontier, "failed_places"):

@@ -4,6 +4,101 @@ import cv2
 import numpy as np
 from core.grid import bresenham_line
 
+try:
+    from numba import njit
+except ImportError:
+    njit = None
+
+if njit is not None:
+    @njit(cache=True)
+    def _astar_kernel(inflated_mask, traversable, penalty, sx, sy, gx, gy):
+        """Compiled binary-heap A* for graded costmaps; returns flat parent indices (-1 = none) or empty on fail."""
+        h, w = inflated_mask.shape
+        n_cells = h * w
+        g_score = np.full(n_cells, np.float32(1e30), np.float32)
+        parent = np.full(n_cells, np.int32(-1), np.int32)
+        closed = np.zeros(n_cells, np.uint8)
+        cap = 8 * n_cells
+        hf = np.empty(cap, np.float32)
+        hx = np.empty(cap, np.int32)
+        hy = np.empty(cap, np.int32)
+        ddx = (-1, 1, 0, 0, -1, -1, 1, 1)
+        ddy = (0, 0, -1, 1, -1, 1, -1, 1)
+        s_idx = sy * w + sx
+        g_score[s_idx] = np.float32(0.0)
+        n = 1
+        hf[0] = np.float32(math.hypot(float(gx - sx), float(gy - sy)))
+        hx[0], hy[0] = sx, sy
+        found = False
+        while n > 0:
+            cx, cy = hx[0], hy[0]
+            n -= 1
+            if n > 0:
+                lf, lx, ly = hf[n], hx[n], hy[n]
+                i = 0
+                while True:
+                    l = 2 * i + 1
+                    if l >= n:
+                        break
+                    r = l + 1
+                    best = r if r < n and hf[r] < hf[l] else l
+                    if hf[best] < lf:
+                        hf[i], hx[i], hy[i] = hf[best], hx[best], hy[best]
+                        i = best
+                    else:
+                        break
+                hf[i], hx[i], hy[i] = lf, lx, ly
+            c_idx = cy * w + cx
+            if closed[c_idx]:
+                continue
+            closed[c_idx] = 1
+            if cx == gx and cy == gy:
+                found = True
+                break
+            cg = g_score[c_idx]
+            for k in range(8):
+                dx, dy = ddx[k], ddy[k]
+                nx, ny = cx + dx, cy + dy
+                if 0 <= nx < w and 0 <= ny < h:
+                    if inflated_mask[ny, nx] > 0:
+                        continue
+                    if k >= 4 and (inflated_mask[ny, cx] > 0 or inflated_mask[cy, nx] > 0):
+                        continue
+                    if not traversable[ny, nx] and not (nx == gx and ny == gy):
+                        continue
+                    n_idx = ny * w + nx
+                    if closed[n_idx]:
+                        continue
+                    base = np.float32(1.0) if k < 4 else np.float32(1.4142)
+                    step = np.float32(base * (np.float32(1.0) + penalty[ny, nx]))
+                    tg = np.float32(cg + step)
+                    if tg < g_score[n_idx]:
+                        g_score[n_idx] = tg
+                        parent[n_idx] = c_idx
+                        f = np.float32(tg + math.hypot(float(nx - gx), float(ny - gy)))
+                        if n >= cap:
+                            return parent, False
+                        i = n
+                        n += 1
+                        while i > 0:
+                            p = (i - 1) >> 1
+                            if f < hf[p]:
+                                hf[i], hx[i], hy[i] = hf[p], hx[p], hy[p]
+                                i = p
+                            else:
+                                break
+                        hf[i], hx[i], hy[i] = f, nx, ny
+        return parent, found
+else:
+    _astar_kernel = None
+
+
+def warmup():
+    """Compile or load cached Numba A* kernel ahead of the real-time loop."""
+    if _astar_kernel is not None:
+        _astar_kernel(np.zeros((2, 2), np.uint8), np.ones((2, 2), np.bool_),
+                      np.zeros((2, 2), np.float32), 0, 0, 1, 1)
+
 # Hard clearance kept between any path and occupied cells, in 5 cm cells. The robot's footprint radius is about 0.13 m
 # (legs at rest; more while they swing), so the former 3 cells (0.15 m) left about 2 cm for localization error and the
 # robot brushed walls and Cylinder3 in live runs 10 and 11. On the final maps of runs 5, 6 and 8 all 7 real rooms stay
@@ -132,6 +227,21 @@ def a_star_search(grid, start, goal, smooth=False, clearance_cells: int = CLEARA
 
     if start == goal:
         return [grid.grid_to_world(*start)]
+
+    if penalty is not None and _astar_kernel is not None:
+        parent, found = _astar_kernel(inflated_mask, traversable, penalty, start[0], start[1], goal[0], goal[1])
+        if not found:
+            return []
+        w = grid.width
+        cur = goal[1] * w + goal[0]
+        s_idx = start[1] * w + start[0]
+        path = []
+        while cur != s_idx and cur >= 0:
+            path.append(grid.grid_to_world(cur % w, cur // w))
+            cur = int(parent[cur])
+        path.append(grid.grid_to_world(*start))
+        path.reverse()
+        return path
 
     def heuristic(a, b):
         return math.hypot(a[0] - b[0], a[1] - b[1])

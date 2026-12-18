@@ -1033,3 +1033,65 @@ def test_depth_input_uses_timestamped_pose_and_suppresses_lidar_walls():
     di.on_image(msg_turn)
     assert di.step(SimpleNamespace(x=0.4, y=0.0, yaw=0.35), False, t=10.6, pose_hist=hist_turn, wz=0.0) is False
     assert di.skipped_turning == 1
+
+
+def test_compiled_astar_and_vectorized_frontier_helpers():
+    from agents import FrontierAgent
+    from core import planner
+    from core.grid import BayesianOccupancyGrid
+
+    grid = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    grid.grid_log_odds[10:20, 60] = grid.l_max
+    grid.grid_log_odds[20:100, 90] = 0.0   # unknown ribbon to trigger detect_frontiers split (> 28 cells)
+    fronts = grid.detect_frontiers()
+    assert len(fronts) >= 2
+
+    saved_g = planner.GRADED_COST
+    try:
+        planner.GRADED_COST = True
+        s = grid.world_to_grid(-1.5, 0.0)
+        g = grid.world_to_grid(1.5, 0.0)
+        p_numba = planner.a_star_search(grid, s, g)
+        if planner._astar_kernel is not None:
+            saved_k, planner._astar_kernel = planner._astar_kernel, None
+            try:
+                p_py = planner.a_star_search(grid, s, g)
+            finally:
+                planner._astar_kernel = saved_k
+            assert len(p_numba) > 0 and len(p_py) > 0
+            assert abs(p_numba[-1][0] - p_py[-1][0]) < 1e-6
+
+        fa = FrontierAgent(MessageBus(), grid_ref=grid)
+        dmap = np.full((grid.height, grid.width), np.inf, np.float32)
+        dmap[15, 25] = 2.5
+        dmap[16, 26] = 1.2
+        val, cell = fa._query_geodesic_dist(dmap, 25, 25, search_radius=12)
+        assert abs(val - 1.2) < 1e-5 and cell == (26, 16)
+        val_inf, _ = fa._query_geodesic_dist(dmap, -5, -5, search_radius=2)
+        assert not np.isfinite(val_inf)
+        assert fa._visible_unknown(20, 20, 90, 50, min_need=3) == 3
+    finally:
+        planner.GRADED_COST = saved_g
+
+
+def test_step_escape_aborts_when_pinned_and_recovers_straight():
+    from ros2_main import step_escape
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    pz = SimpleNamespace(x=0.0, y=0.0, yaw=0.0)
+    # Blocked in front and on side: cannot turn or go straight -> aborts after 2.5 s instead of 10 s.
+    pinned = np.array([[0.20, 0.0], [0.13, 0.15]])
+    esc = {"target_yaw": -1.5, "start": (0.0, 0.0), "t0": 10.0, "drive": True,
+           "prog": (0.0, 0.0, 0.0, 10.0), "tried_fwd": False}
+    done1, _ = step_escape(esc, pz, pinned, 11.0, r)
+    assert not done1
+    done2, _ = step_escape(esc, pz, pinned, 12.6, r)
+    assert done2 and io.sent[-1] == (0.0, 0.0)
+
+    # Side obstacle blocks turn, but straight ahead is clear -> switches to driving straight after 2.0 s.
+    side_only = np.array([[0.0, 0.14]])
+    esc2 = {"target_yaw": -1.5, "start": (0.0, 0.0), "t0": 10.0, "drive": True,
+            "prog": (0.0, 0.0, 0.0, 10.0), "tried_fwd": False}
+    done3, _ = step_escape(esc2, pz, side_only, 12.1, r)
+    assert not done3 and esc2["tried_fwd"] is True and io.sent[-1][0] > 0.0

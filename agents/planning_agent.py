@@ -58,9 +58,14 @@ class PlanningAgent(BaseAgent):
     def _is_path_blocked(self) -> bool:
         if not self.current_path or self.grid is None:
             return True
+        rx = self.latest_pose.x if self.latest_pose is not None else None
+        ry = self.latest_pose.y if self.latest_pose is not None else None
         for wx, wy in self.current_path[1:]:
             gx, gy = self.grid.world_to_grid(wx, wy)
-            if self.grid.is_occupied_inflated(gx, gy, radius_cells=3):
+            if planner.GRADED_COST and rx is not None and math.hypot(wx - rx, wy - ry) <= 0.40:
+                if self.grid.is_occupied(gx, gy):
+                    return True
+            elif self.grid.is_occupied_inflated(gx, gy, radius_cells=3):
                 return True
         return False
 

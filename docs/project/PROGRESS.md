@@ -572,3 +572,51 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
     - `doors` (new, 2 runs): 0 / 0 touches, 30.9 / 27.1 m2 mapped, 31.48 / 34.58 m driven, passed both 0.75 m and 0.65 m
       doors to `x = 6.19 / 6.50 m` (Room 3), ran out of 300 s while returning (O3).
 - Not yet tested on the real robot (next: S4 room-to-room doorway check).
+
+### 18 Dec - Batch O5 (loop speed) + LOOK_AND_GO / Recovery stall loop
+- Real-robot runs on `6c723b9` (Batch O1):
+  - `runs/limo_20261218_153006` (300.0 s): passed the 65 cm doorway into Room 4 and back out, mapping `73.4 m2` free
+    (`13.4 m2` visited, `18.36 m` driven, `safety_stops: 169`, `escapes: 9`, `recoveries: []`, `longest_stall_s: 20.3`,
+    `returned_to_start: false`), but hit `loop_ms_p95: 306.9` (`FrontierAgent: 422.3 ms`, `PlanningAgent: 216.4 ms`, `1578`
+    overruns) causing forward-brake stutter, and stalled ~100 s next to a desk bar (`0007.jpg`) while `LOOK_AND_GO`
+    reset and masked `Recovery.step()`.
+  - `runs/limo_20261218_155309` (300.1 s, also `6c723b9`): `8.57 m` driven, `34.2 m2` free, `6.4 m2` visited,
+    `loop_ms_p95: 122.5` (`FrontierAgent: 273.7 ms`, `PlanningAgent: 53.2 ms`), `448` stops, `14` escapes, `recoveries: []`;
+    stalled ~90 s beside a parked rover (`0006.jpg`) while `turn_clear` flipped `-0.60`/`+0.60`, then pinned in the doorway
+    (`0008.jpg`, `0.19 m at +48 deg`) beside a person's legs.
+- Pass condition: speed up frontier detection / geodesic queries and A* (`detect_frontiers` < 25 ms and `a_star_search`
+  < 10 ms on saved `153006` map; reduce `FrontierAgent` / `PlanningAgent` ms in 300 s mocks with `0` collisions on
+  `open`/`wall`/`trapin`/`doors`), abort unmoving `LOOK_AND_GO` escapes after 2.5 s without resetting `Recovery`, and
+  keep all pytest and Python 3.8 checks green without changing the simulator.
+- Changes:
+  - `core/grid.py` (`detect_frontiers`): slice per-component bounding boxes via `cv2.connectedComponentsWithStats` instead
+    of scanning the full `321x321` grid per cluster.
+  - `agents/frontier_agent.py`: inline integer Bresenham with `min_need` early-exit in `_visible_unknown`, and vectorized
+    `_query_geodesic_dist` via `np.nonzero(np.isfinite(...))` with negative-index clamp.
+  - `core/planner.py` (`GRADED_COST=True` only) & `ros2_main.py`: compiled binary-heap A* `_astar_kernel` via Numba
+    `@njit(cache=True)` plus `planner.warmup()` before setting `t0` so step-0 JIT never eats the 5 s calibration window.
+  - `agents/planning_agent.py`: `_is_path_blocked` uses `grid.is_occupied` (not `radius_cells=3`) within `0.40 m` when
+    `GRADED_COST=True`, stopping repeated start-cell replans.
+  - `ros2_main.py`: `FrontierAgent` runs on `step % 20 == 0` (1 Hz); `step_escape()` switches to straight drive after 2.0 s
+    of blocked turn if ahead is clear, aborts after 2.5 s with `< 0.03 m` / `< 0.05 rad` progress, keeps `stall["anchor"]`
+    unless `moved >= 0.25 m`, un-gates `Recovery.step()` from `escape is None`, and clears `escape` when `spin` fires.
+  - `tests/test_limo.py`: added `test_compiled_astar_and_vectorized_frontier_helpers` and
+    `test_step_escape_aborts_when_pinned_and_recovers_straight`.
+- Saved `153006` map benchmark (laptop, after final edit): `detect_frontiers` `8.88 ms` median (`21.8 ms` max),
+  `a_star_search` reachable `4.80 ms` median (`5.74 ms` max), unreachable `4.76 ms` median (`5.47 ms` max).
+- Checks after final edit: Python 3.8 `py_compile` clean; `python -m pytest -q tests`: `144 passed`. 300 s WSL 5-way
+  parallel mock suite (`scripts/limo_mock_par.sh`):
+  - `open`: `0` collisions, `287.3 s` (returned to start), `33.8 m`, `24.5 m2` free, `11.2 m2` visited, `0` stops,
+    `9.7 s` stall, `loop_ms_p95: 95.9` (`FrontierAgent: 48.6 ms`, `PlanningAgent: 13.0 ms`).
+  - `wall`: `0` collisions, `286.2 s` (returned to start), `36.47 m`, `24.7 m2` free, `17.1 m2` visited, `0` stops,
+    `10.8 s` stall, `loop_ms_p95: 114.8` (`FrontierAgent: 40.8 ms`, `PlanningAgent: 66.7 ms`).
+  - `trapin`: `0` collisions, `287.7 s` (returned to start), `40.06 m`, `24.2 m2` free, `21.9 m2` visited, `0` stops,
+    `10.6 s` stall, `loop_ms_p95: 111.6` (`FrontierAgent: 50.3 ms`, `PlanningAgent: 15.7 ms`).
+  - `clut`: `22` collisions (all at `(2.98, 1.78..1.81)` / `(2.76, 1.75)` pinned next to depth obstacle/corridor while
+    recovering), `300.0 s`, `21.69 m`, `24.2 m2` free, `14.1 m2` visited, `25` stops, `111.2 s` stall,
+    `loop_ms_p95: 69.6` (`FrontierAgent: 42.8 ms`, `PlanningAgent: 14.3 ms`).
+  - `doors`: `0` collisions, `300.1 s`, `30.65 m`, `27.8 m2` free, `17.5 m2` visited, `41` stops, `32.8 s` stall,
+    `max_x: 6.40 m` (Room 3), `loop_ms_p95: 97.2` (`FrontierAgent: 41.0 ms`, `PlanningAgent: 14.2 ms`).
+- Next: robot re-test at the same start spot (with corridor/doorway clear) to confirm `loop_ms_p95 < 80 ms` and `Recovery`
+  acting instead of 100 s `LOOK_AND_GO` stalls; then check `turn_clear` left-right flip latch if rocking still occurs.
+

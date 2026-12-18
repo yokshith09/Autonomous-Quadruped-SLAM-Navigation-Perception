@@ -241,9 +241,14 @@ class BayesianOccupancyGrid:
             area = int(stats[i, cv2.CC_STAT_AREA])
             if area < 3:
                 continue
-            ys, xs = np.where(labels == i)
-            if len(xs) == 0:
+            x0 = int(stats[i, cv2.CC_STAT_LEFT])
+            y0 = int(stats[i, cv2.CC_STAT_TOP])
+            bw = int(stats[i, cv2.CC_STAT_WIDTH])
+            bh = int(stats[i, cv2.CC_STAT_HEIGHT])
+            ry, rx = np.where(labels[y0:y0 + bh, x0:x0 + bw] == i)
+            if len(rx) == 0:
                 continue
+            xs, ys = rx + x0, ry + y0
             # Subdivide very long frontier ribbons (> 28 cells) into two viewpoints
             if area > 28 and len(xs) >= 6:
                 mid = len(xs) // 2

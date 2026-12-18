@@ -275,16 +275,38 @@ class FrontierAgent(BaseAgent):
         self._commit_best_d, self._commit_best_t = float("inf"), current_time
         self.patrol_target = None  # a reachable frontier came back: exploration takes over from patrolling
 
-    def _visible_unknown(self, vx: int, vy: int, gx: int, gy: int, r: int = 3) -> int:
+    def _visible_unknown(self, vx: int, vy: int, gx: int, gy: int, r: int = 3, min_need: Optional[int] = None) -> int:
         """Unknown cells around frontier (gx, gy) that a straight ray from viewpoint (vx, vy) reaches without crossing an
         occupied cell. Zero for frontiers behind a wall (depth leaks) or inside objects: going there cannot reveal anything."""
         lo, g = self.grid.grid_log_odds, self.grid
+        t_free, t_occ = g.thresh_free, g.thresh_occ
         n = 0
         for y in range(max(0, gy - r), min(g.height, gy + r + 1)):
             for x in range(max(0, gx - r), min(g.width, gx + r + 1)):
-                if g.thresh_free < lo[y, x] < g.thresh_occ and \
-                        all(lo[cy, cx] < g.thresh_occ for cx, cy in list(bresenham_line(vx, vy, x, y))[:-1]):
-                    n += 1
+                if t_free < lo[y, x] < t_occ:
+                    # Inline integer Bresenham without list allocation; stop early once min_need is met.
+                    dx = abs(x - vx)
+                    dy = abs(y - vy)
+                    sx = 1 if vx < x else -1
+                    sy = 1 if vy < y else -1
+                    err = dx - dy
+                    cx, cy = vx, vy
+                    clear = True
+                    while not (cx == x and cy == y):
+                        if lo[cy, cx] >= t_occ:
+                            clear = False
+                            break
+                        e2 = 2 * err
+                        if e2 > -dy:
+                            err -= dy
+                            cx += sx
+                        if e2 < dx:
+                            err += dx
+                            cy += sy
+                    if clear:
+                        n += 1
+                        if min_need is not None and n >= min_need:
+                            return n
         return n
 
     def _compute_geodesic_field(self, start_gx: int, start_gy: int) -> Tuple[np.ndarray, np.ndarray]:
@@ -382,19 +404,21 @@ class FrontierAgent(BaseAgent):
     def _query_geodesic_dist(self, dist_map: np.ndarray, gx: int, gy: int, search_radius: int = 6) -> Tuple[float, Tuple[int, int]]:
         """Return (geodesic_distance_m, best_navigable_grid_cell) in neighborhood of (gx, gy)."""
         h, w = dist_map.shape
-        best_d = float("inf")
-        best_cell = (gx, gy)
-        for r in range(0, search_radius + 1):
-            y0, y1 = max(0, gy - r), min(h, gy + r + 1)
-            x0, x1 = max(0, gx - r), min(w, gx + r + 1)
-            sub = dist_map[y0:y1, x0:x1]
-            min_val = float(np.min(sub))
-            if np.isfinite(min_val):
-                idx = np.unravel_index(int(np.argmin(sub)), sub.shape)
-                best_d = min_val
-                best_cell = (x0 + int(idx[1]), y0 + int(idx[0]))
-                break
-        return best_d, best_cell
+        y0, y1 = max(0, gy - search_radius), max(0, min(h, gy + search_radius + 1))
+        x0, x1 = max(0, gx - search_radius), max(0, min(w, gx + search_radius + 1))
+        sub = dist_map[y0:y1, x0:x1]
+        if sub.size == 0 or not np.isfinite(float(sub.min())):
+            return float("inf"), (gx, gy)
+        fy, fx = np.nonzero(np.isfinite(sub))
+        if len(fx) == 0:
+            return float("inf"), (gx, gy)
+        ax, ay = fx + x0, fy + y0
+        ring = np.maximum(np.abs(ax - gx), np.abs(ay - gy))
+        keep = ring == ring.min()
+        kx, ky = ax[keep], ay[keep]
+        vals = dist_map[ky, kx]
+        idx = int(np.argmin(vals))
+        return float(vals[idx]), (int(kx[idx]), int(ky[idx]))
 
     def on_mission_event(self, event_msg: MissionEventMsg):
         if event_msg.event_type in ["PATH_UNREACHABLE", "ROBOT_STUCK"] and self.patrol_target is not None:
@@ -788,7 +812,7 @@ class FrontierAgent(BaseAgent):
                     and (self._recently_failed_near(gx, gy, current_time)
                          or self._recently_failed_near(nav_cell[0], nav_cell[1], current_time))):
                 continue  # run limo_20261217_131439: skip near targets that failed within the last 30 s
-            if self._visible_unknown(nav_cell[0], nav_cell[1], gx, gy) < MIN_VISIBLE_UNKNOWN:
+            if self._visible_unknown(nav_cell[0], nav_cell[1], gx, gy, min_need=MIN_VISIBLE_UNKNOWN) < MIN_VISIBLE_UNKNOWN:
                 continue  # behind a wall or inside an object: nothing to see from where the robot can stand
             self._raw_of[nav_cell] = (gx, gy)
             candidates.append(((nav_cell[0], nav_cell[1], area), geo_dist))
