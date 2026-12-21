@@ -63,6 +63,7 @@ the bus, is possible but not implemented. Not decided yet (T28).
 
 | D35 | **Port the system to the AgileX LIMO Pro (ROS 2 Foxy) on a separate branch limo-ros2** (owner, 2026-12-11). Use `rclpy` on Python 3.8; keep the agents and algorithms, replace only the simulator interface | Old work stays on `improve/exploration` and `main`. Plan and verified facts: `LIMO_ROS2_PORT.md` | L1-L11 |
 | D36 | **LIMO: scan-to-map matching, one manoeuvre planner with the exact body shape, coverage exploration** (2026-12-21) instead of ICP, a chain of escape rules and frontier exploration | Real recordings: ICP used 12-48 % of scans, the escape rules undid each other (run `limo_20261221_111233`), a 12 m lidar "explores" a hall from its doorway. The simulator system keeps ICP and frontiers | `docs/results/limo_rebuild_2026-12-21.md` |
+| D37 | **LIMO: measured sensor mounting; rooms first** (2026-12-22): each room behind an opening under 0.95 m is entered to its middle, nearest first, before the coverage score decides | Robot runs of 21 Dec looked into three rooms from the door and turned back; the lidar is turned by -10.5 deg and sits 0.12 m ahead, which closed the doors on the map. No learning (RL): these were faults in geometry and rules, and trial-and-error on the robot means collisions | `docs/results/limo_rebuild_2026-12-21.md` sections 5-7 |
 
 ## C. Rejected or reverted (do not re-propose without new evidence)
 

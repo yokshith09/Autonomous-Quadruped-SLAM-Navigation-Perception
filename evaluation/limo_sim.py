@@ -2,7 +2,7 @@
 
 The real ros2_main.main() runs unchanged; this file only replaces the ROS node, the clock (virtual time) and the robot
 with a simulated LIMO Pro (220 deg lidar, depth camera, wheel odometry, gyro, motor lag, exact 322 x 220 mm body).
-The world is a 2.5 cm raster; "lab" is the real lab, taken from the lidar recording of robot run limo_20261218_163527.
+The world is a 2.5 cm raster; "lab" is the real lab, taken from the recording of robot run limo_20261221_150122.
 The agents get only what the robot gives them; the true pose is used for scoring only.
 
     python -m evaluation.limo_sim lab doors --seeds 3 --max-time 300        # several scenarios, one process each
@@ -28,7 +28,8 @@ R = 0.025
 HL, HW = 0.161, 0.110
 TALL, LOW = 1, 2                      # TALL: lidar and camera see it; LOW: 9 cm high, camera only
 LOW_TOP = 0.09
-CAM_X, CAM_H, CAM_PITCH = 0.10, 0.179, math.radians(-1.8)   # median of the good floor fits on the robot (rms <= 4 mm)
+CAM_X, CAM_Y, CAM_YAW = 0.14, -0.03, math.radians(3.0)      # measured on the robot, see core/limo.py LIDAR_MOUNT
+CAM_H, CAM_PITCH = 0.179, math.radians(-1.8)   # median of the good floor fits on the robot (rms <= 4 mm)
 W, H, F = 212, 133, 159.0      # what is left of the 640 x 400 image after the 1-in-6 sampling, twice as fine
 
 
@@ -62,19 +63,21 @@ def world(name, rng):
     w = World()
     if name.startswith("lab"):
         z = np.load(os.path.join(ROOT, "evaluation", "worlds", "lab.npz"))
+        w.half = float(z["half"])
         w.g = np.where(z["occ"] | ~z["free"], TALL, 0).astype(np.uint8)
         import cv2
         spk = cv2.morphologyEx((~z["free"] & ~z["occ"]).astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
         w.g[(w.g > 0) & ~z["occ"] & (spk == 0)] = 0       # single unseen cells inside seen floor are floor
+        w.g[z["low"] & (w.g == 0)] = LOW                  # what only the depth camera saw (bars between the table legs)
         w.g[[0, -1], :] = w.g[:, [0, -1]] = TALL
         if name == "labchairs":                           # rows of chairs as in the photos of run limo_20261221_111233
-            for i in range(4):
-                for j in range(3):
-                    w.chair(-5.6 + 0.9 * i + 0.35 * j, -2.2 - 1.3 * j)
-            w.box(-1.6, -2.6, -1.35, -2.45, LOW)          # shoes
-            w.box(-2.6, -1.5, -2.35, -1.4, LOW)
-        rooms = {"hall": (-7, -6, 0.3, -0.8), "side_room": (1.0, -2.5, 4.6, 2.6), "corridor": (-3.5, 1.9, 0.0, 6.5)}
-        return w, (0.0, 0.0, rng.uniform(-math.pi, math.pi) if name == "labchairs" else 0.0), rooms
+            for i in range(3):
+                for j in range(4):
+                    w.chair(-5.2 + 0.95 * i + 0.2 * j, -1.6 - 1.4 * j)
+        # The three rooms behind the 70 / 70 / 85 cm doors, seen only from outside: their unseen parts are solid here.
+        rooms = {"hall": (-5.5, -6, -0.8, -0.8), "hall_end": (-5.3, -8.2, 1.3, -6.6), "room_a": (0.4, 2.3, 1.6, 6.3),
+                 "room_b": (1.9, 2.4, 5.0, 6.5), "room_c": (2.75, -4.8, 5.6, 0.7)}
+        return w, (0.0, 0.0, 0.0), rooms
     if name in ("doors", "halfdoor", "people"):
         d1, d2 = (0.60, 0.60) if name == "halfdoor" else (0.75, 0.65)
         for a in ((-1, -2, 7, -2), (-1, 2, 7, 2), (-1, -2, -1, 2), (7, -2, 7, 2)):
@@ -113,13 +116,14 @@ def world(name, rng):
         w.wall(-0.3, -0.23, 0.45, -0.23)
         w.wall(0.27, -0.23, 0.27, 0.19)
         return w, (0.0, 0.0, 0.0), {"room": (-2, -2, 3, 2)}
-    if name == "legs":                                    # parked between chair legs, one leg 4 cm from the bumper (run 111233)
+    if name == "legs":        # parked between chair legs as in run 111233, one 16 cm in front of the bumper (places with
+                              # the measured lidar mounting; taken without it, that leg seemed 4 cm away)
         for a in ((-2.5, -2.5, 3, -2.5), (-2.5, 2.5, 3, 2.5), (-2.5, -2.5, -2.5, 2.5), (3, -2.5, 3, 2.5)):
             w.wall(*a)
-        w.box(0.20, 0.0, 0.225, 0.025)
-        w.box(-0.10, -0.33, -0.075, -0.305)
-        w.box(0.20, -0.45, 0.225, -0.425)
-        w.box(-0.10, 0.24, -0.075, 0.265)
+        w.box(0.315, -0.025, 0.34, 0.0)
+        w.box(-0.01, -0.305, 0.015, -0.28)
+        w.box(0.235, -0.48, 0.26, -0.455)
+        w.box(0.065, 0.25, 0.09, 0.275)
         w.chair(1.2, 0.8)
         w.chair(1.2, -1.4)
         return w, (0.0, 0.0, 0.0), {"room": (-2.5, -2.5, 3, 2.5)}
@@ -181,6 +185,13 @@ def _depth(g, x, y, yaw, half, discs, w, h, f, cam_x, cam_h, pitch, low_top, glo
                     z = min(z, 0.246 / d2) if d2 > 0 else z
             if gl < rt and cam_h - (gl / hz) * down <= low_top and cam_h - (gl / hz) * down >= 0:
                 z = min(z, gl / hz)
+            if down > 0:                                     # the top side of low things, seen from above
+                zt = (cam_h - low_top) / down
+                if zt * hz < rt:
+                    gx = int((ox + zt * hz * math.cos(a) + half) / 0.025)
+                    gy = int((oy + zt * hz * math.sin(a) + half) / 0.025)
+                    if 0 <= gx < g.shape[1] and 0 <= gy < g.shape[0] and g[gy, gx] == 2:
+                        z = min(z, zt)
             if rt < np.inf and cam_h - (rt / hz) * down >= 0:
                 z = min(z, rt / hz)
             out[v, u] = z if z < 6.0 else 0.0
@@ -202,14 +213,19 @@ def body_hit(g, half, x, y, yaw, discs):
     return False
 
 
+def limo_mount():
+    from core import limo
+    return limo.LIDAR_MOUNT
+
+
 # ---------------------------------------------------------------- robot + clock
 class Sim:
     def __init__(self, wname, seed, hard=False):
         # hard: worse than measured on the robot, to see what breaks first
         self.q = (dict(lidar=0.018, drop=0.08, yaw=1.15, dist=1.05, gyro=1.01, pitch=math.radians(1.2), h=0.01, depth=0.015,
-                       shiny=0.15, glossy=True, tv=0.28, tw=0.22) if hard else
+                       shiny=0.15, glossy=True, tv=0.28, tw=0.22, mount=1.0) if hard else
                   dict(lidar=0.008, drop=0.02, yaw=1.03, dist=1.01, gyro=1.0, pitch=0.0, h=0.0, depth=0.006,
-                       shiny=0.04, glossy=False, tv=0.15, tw=0.12))
+                       shiny=0.04, glossy=False, tv=0.15, tw=0.12, mount=0.0))
         self.rng = np.random.default_rng(seed)
         self.world, start, self.rooms = world(wname, self.rng)
         self.x, self.y, self.yaw = start
@@ -250,6 +266,13 @@ class Sim:
                 out.append((px - off * (y1 - y0) / d, py + off * (x1 - x0) / d, 0.05))
         return np.array(out, dtype=float).reshape(-1, 3)
 
+    def _at(self, mx, my, ma):
+        """World pose of a sensor mounted at (mx, my, ma) on the robot, with this run's mounting error."""
+        e = self.q["mount"]
+        mx, my, ma = mx + 0.01 * e, my - 0.01 * e, ma + math.radians(e)
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return self.x + c * mx - s * my, self.y + s * mx + c * my, self.yaw + ma
+
     def advance(self, d):
         end = self.t + d
         while self.t < end - 1e-9:
@@ -277,8 +300,11 @@ class Sim:
             self.contact_s += dt
             dyaw = 0.0
             if len(people) and not body_hit(g, half, nx, ny, nyaw, np.zeros((0, 3))):
-                self.x, self.y = nx, ny                    # a person's leg gives way; a wall does not
-                dyaw, self.yaw = nyaw - self.yaw, nyaw
+                dyaw = nyaw - self.yaw                     # a person's leg gives way; a wall does not
+                self.x, self.y, self.yaw = nx, ny, nyaw
+                self.oyaw += dyaw * self.q["yaw"]          # the wheels roll on and count it
+                self.ox += self.v * dt * self.q["dist"] * math.cos(self.oyaw)
+                self.oy += self.v * dt * self.q["dist"] * math.sin(self.oyaw)
             else:                                          # rubbing along a corner: the body slides off sideways
                 for off in (0.004, -0.004):
                     qx, qy = nx - off * math.sin(nyaw), ny + off * math.cos(nyaw)
@@ -309,7 +335,7 @@ class Sim:
             self.queue.pop(0)[1]()
         if self.n % 10 == 0:
             self.truth.append((self.t, self.x, self.y, self.yaw))
-            r = _scan(g, self.x, self.y, self.yaw, half, self.angles, people)
+            r = _scan(g, *self._at(*limo_mount()), half, self.angles, people)
             r = r + self.rng.normal(0, self.q["lidar"], len(r))
             r[(self.rng.random(len(r)) < self.q["drop"]) | (r < 0.05)] = np.inf
             st = self.t
@@ -321,7 +347,7 @@ class Sim:
                 io.last_rx["scan"] = self.t
             self.queue.append((self.t + 0.05, deliver))    # the scan arrives half a turn of the lidar later
         if self.n % 20 == 5 and io.subs.get("/camera/depth/image_raw"):
-            d = _depth(g, self.x, self.y, self.yaw, half, people, W, H, F, CAM_X, CAM_H + self.q["h"],
+            d = _depth(g, *self._at(CAM_X, CAM_Y, CAM_YAW), half, people, W, H, F, 0.0, CAM_H + self.q["h"],
                        CAM_PITCH + self.q["pitch"], LOW_TOP, self.q["glossy"])
             d *= self.rng.normal(1.0, self.q["depth"], d.shape)
             shiny = self.rng.random(d.shape) < self.q["shiny"]        # reflections on glossy tiles measure too far
@@ -427,6 +453,10 @@ def score(sim, summary):
         stall = max(stall, T[i, 0] - T[a, 0])
     w = np.array([c[2] for c in sim.io.cmds])
     s = np.sign(w[np.abs(w) > 0.1])
+    # "brake and move": forward starts from standstill, and the share of the time the robot stands or creeps
+    v = np.concatenate([[0.0], np.hypot(np.diff(T[:, 1]), np.diff(T[:, 2])) / np.maximum(np.diff(T[:, 0]), 1e-6)])
+    slow = v < 0.03
+    starts = np.count_nonzero(slow[:-1] & ~slow[1:])
     fe = summary.get("final_estimate") or [0, 0, 0]
     c, si = math.cos(sim.start[2]), math.sin(sim.start[2])
     ex, ey = sim.start[0] + c * fe[0] - si * fe[1], sim.start[1] + si * fe[0] + c * fe[1]
@@ -439,6 +469,7 @@ def score(sim, summary):
             "returned": summary.get("returned_to_start"), "stall_s": round(stall, 1),
             "turn_flips_min": round(60.0 * float(np.count_nonzero(np.diff(s))) / max(1.0, T[-1, 0] - t0), 1),
             "turned_rev": round(float(np.abs(np.diff(T[:, 3])).sum()) / (2 * math.pi), 1),
+            "starts_min": round(60.0 * starts / max(1.0, T[-1, 0] - t0), 1), "still_pct": round(100.0 * float(slow.mean())),
             "slam_err_m": round(math.hypot(ex - T[-1, 1], ey - T[-1, 2]), 2),
             "errors": summary.get("agent_errors"), "contacts": sim.contact_log[:4]}
 
@@ -459,13 +490,13 @@ def picture(sim, path):
     cv2.imwrite(path, I[::-1])
 
 
-def run_one(name, seed, max_time, out, hard=False, extra=()):
+def run_one(name, seed, max_time, out, hard=False, speed=0.15, profile=None, extra=()):
     sim = Sim(name, seed, hard)
     sim.tag = f"{name}_{seed}"
     rm = install(sim)
     rm.ROOT = out
-    rm.main(["--max-time", str(max_time), "--view-port", "0", "--camera-topic", "", "--max-speed", "0.15",
-             "--profile", os.path.join(ROOT, "config", "scenes", "limo.json"), *extra])
+    rm.main(["--max-time", str(max_time), "--view-port", "0", "--camera-topic", "", "--max-speed", str(speed),
+             "--profile", profile or os.path.join(ROOT, "config", "scenes", "limo.json"), *extra])
     d = os.path.join(out, "runs", "limo_" + sim.tag)
     with open(os.path.join(d, "summary.json"), encoding="utf-8") as f:
         s = score(sim, json.load(f))
@@ -482,12 +513,14 @@ def main():
     ap.add_argument("--seeds", type=int, default=1)
     ap.add_argument("--max-time", type=float, default=300.0)
     ap.add_argument("--jobs", type=int, default=7)
+    ap.add_argument("--speed", type=float, default=0.15, help="speed cap in m/s")
+    ap.add_argument("--profile", default=None, help="other scene profile than config/scenes/limo.json")
     ap.add_argument("--hard", action="store_true", help="worse sensors, wheels and motors than measured on the robot")
     ap.add_argument("--out", default=os.path.join(ROOT, "runs", "sim"))
     ap.add_argument("--one", type=int, default=None, help="internal: run this seed in this process")
     a = ap.parse_args()
     if a.one is not None:
-        run_one(a.worlds[0], a.one, a.max_time, a.out, a.hard)
+        run_one(a.worlds[0], a.one, a.max_time, a.out, a.hard, a.speed, a.profile)
         return
     todo = [(w, s) for w in a.worlds for s in range(a.seeds)]
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", PYTHONIOENCODING="utf-8")
@@ -498,15 +531,16 @@ def main():
             w, s = todo.pop(0)
             log = open(os.path.join(a.out, f"{w}_{s}.log"), "w", encoding="utf-8")
             live.append((w, s, subprocess.Popen([sys.executable, "-m", "evaluation.limo_sim", w, "--one", str(s), "--out",
-                                                 a.out, "--max-time", str(a.max_time)] + ["--hard"] * a.hard, cwd=ROOT, env=env, stdout=log,
-                                                stderr=subprocess.STDOUT)))
+                                                 a.out, "--max-time", str(a.max_time), "--speed", str(a.speed)] + ["--hard"] * a.hard
+                                                + (["--profile", os.path.abspath(a.profile)] if a.profile else []),
+                                                cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)))
         for j in list(live):
             if j[2].poll() is not None:
                 live.remove(j)
                 res[j[:2]] = j[2].returncode
         real_time.sleep(0.2)
     cols = ("touches", "walked_into", "driven_m", "visited_pct", "rooms", "home_m", "returned", "end_s", "stall_s", "turn_flips_min",
-            "turned_rev", "slam_err_m", "errors", "contacts")
+            "turned_rev", "starts_min", "still_pct", "slam_err_m", "errors", "contacts")
     print("world_seed      " + " ".join(cols))
     for (w, s), rc in sorted(res.items()):
         p = os.path.join(a.out, "runs", f"limo_{w}_{s}", "score.json")

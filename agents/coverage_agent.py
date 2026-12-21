@@ -5,6 +5,10 @@ the robot never drove into it (25 % of the lab floor in simulation). Here floor 
 has been within COVER_R of it with a clear view, so rooms behind a wall stay uncovered until it goes in. Each candidate
 route is scored as (uncovered floor it passes) / (time it takes, turning included). Straight on through new floor
 therefore wins over turning round, and floor already covered is worth nothing.
+
+Rooms come first: a room behind a doorway is entered to its middle, nearest room first, and is not dropped on the way. By
+the coverage score alone the robot looked into a room from the door, counted that floor as covered and turned back (robot
+runs limo_20261221_143620, _144912, _150122: at all three doors).
 """
 import math
 
@@ -23,7 +27,11 @@ TURN_RAD_S = 0.5
 TURN_EXTRA_S = 4.0       # a U-turn counts this much more than its duration: keep going the same way when it is close
 START_S = 5.0            # fixed cost of any new target: prefers one long route to many short hops
 MIN_GAIN_M2 = 0.25       # less new floor than this is not worth a trip
+MIN_GAIN_PER_M = 0.2     # m2 per metre driven: no long way over explored floor for a small patch at its end
 SWITCH_GAIN = 1.6        # an alternative must be this much better before the current route is dropped
+ROOM_MIN_M2 = 1.5        # seen floor that makes a part of the map a room worth entering
+ROOM_IN_M = 0.5          # driven this far well inside a room (or at its middle): it has been entered
+DOOR_M = 0.95            # openings up to about this width separate rooms
 LATTICE = 10             # cells (0.5 m) between candidate end points
 
 
@@ -93,6 +101,37 @@ def _routes(dist, occ, covered, cand, ray, sx, sy, yaw, res, speed, blocked, tur
     return out
 
 
+def split_rooms(log_odds, thresh_free, thresh_occ, res):
+    """Rooms of the map: (label per floor cell, 0 = none; label per cell well inside a room, 0 = near a wall or door).
+    Floor is cut wherever it is narrower than DOOR_M. Furniture (marks smaller than 1 m) does not cut it."""
+    import cv2
+    occ = (log_odds >= thresh_occ).astype(np.uint8)
+    space = cv2.morphologyEx((log_odds <= thresh_free).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) & (1 - occ)
+    ys, xs = np.nonzero(space)
+    inner = np.zeros(occ.shape, np.int32)
+    if len(ys) == 0:
+        return inner, inner
+    win = np.s_[max(0, ys.min() - 2):ys.max() + 3, max(0, xs.min() - 2):xs.max() + 3]
+    o, sp = occ[win], space[win]
+    _, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(o, np.ones((3, 3), np.uint8)), connectivity=8)
+    small = np.maximum(st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT]) * res < 1.0
+    small[0] = False
+    sp = (sp | small[lab]).astype(np.uint8)
+    core = (cv2.distanceTransform(sp, cv2.DIST_L2, 5) * res > DOOR_M / 2).astype(np.uint8)
+    _, lab, st, _ = cv2.connectedComponentsWithStats(core, connectivity=8)
+    big = st[:, cv2.CC_STAT_AREA] * res ** 2 > 0.3
+    big[0] = False
+    lab = np.where(big[lab], lab, 0)
+    inner[win] = lab
+    full = lab.astype(np.float32)
+    for _ in range(int(0.8 / res)):
+        g = cv2.dilate(full, np.ones((3, 3), np.uint8))
+        full = np.where((full == 0) & (sp > 0), g, full)
+    out = np.zeros(occ.shape, np.int32)
+    out[win] = full.astype(np.int32)
+    return out, inner
+
+
 class CoverageAgent(FrontierAgent):
     """FrontierAgent with another choice of target. Return home, back-off and the published messages are inherited."""
 
@@ -100,6 +139,12 @@ class CoverageAgent(FrontierAgent):
         super().__init__(bus, grid_ref=grid_ref, **kw)
         self.speed = speed                      # average, m/s
         self.passes = [np.zeros(grid_ref.grid_log_odds.shape, np.uint8) for _ in COVER_R]
+        self.been = np.zeros(grid_ref.grid_log_odds.shape, np.uint8)     # cells the robot's centre has been in
+        self.room_goal = None                   # (x, y) in the middle of the room being entered
+        self.recheck = False                    # asks ros2_main to forget lone camera specks: they may close a door
+        self._closed_t = None                   # since when there is no way to room_goal on the map
+        self.entered = []                       # (x, y) of room middles reached
+        self.rooms = self.new_rooms = 0         # rooms on the map, and how many of them were not entered yet
         self.level = 0                          # index into COVER_R
         cells = [int(r / grid_ref.res) for r in COVER_R]
         self._fine = [_rays(r, 8 * r) for r in cells]            # to mark floor covered
@@ -118,7 +163,7 @@ class CoverageAgent(FrontierAgent):
     def on_mission_event(self, e):
         if e.event_type in ("PATH_UNREACHABLE", "ROBOT_STUCK") and self.target is not None:
             self.bad.append((*self.grid.grid_to_world(*self.target), e.timestamp))
-            self.target = None
+            self.target = self.room_goal = None
 
     def on_pose(self, pose_msg):
         super().on_pose(pose_msg)
@@ -128,6 +173,8 @@ class CoverageAgent(FrontierAgent):
         last = getattr(self, "_cover_pos", None)
         if last is None or math.hypot(pose_msg.x - last[0], pose_msg.y - last[1]) > 0.15:
             self._cover_pos = (pose_msg.x, pose_msg.y)
+            cx, cy = g.world_to_grid(pose_msg.x, pose_msg.y)
+            self.been[cy, cx] = 1
             for cov, ray in zip(self.passes, self._fine):
                 _view(occ, cov, np.zeros(occ.shape, np.int32), 1, *g.world_to_grid(pose_msg.x, pose_msg.y), ray, True)
 
@@ -183,9 +230,15 @@ class CoverageAgent(FrontierAgent):
             for bx, by, _ in self.bad:
                 m = np.hypot(wx - bx, wy - by) < 0.5
                 blocked[cand[m, 1], cand[m, 0]] = 1
+        goal = self._next_room(t, p, dist, blocked) if t >= self.route_after else None
+        if goal == "wait":
+            return None
+        if goal is not None:
+            self.target, self._best = goal, (float("inf"), t)
+            return self._publish(t, goal)
         s = _routes(dist, occ, self.passes[self.level], cand, self._coarse[self.level], sx, sy, p.yaw, g.res, self.speed, blocked,
                     TURN_RAD_S, TURN_EXTRA_S, START_S, 8)
-        s[s[:, 1] * g.res ** 2 < MIN_GAIN_M2, 0] = 0.0
+        s[s[:, 1] * g.res ** 2 < np.maximum(MIN_GAIN_M2, MIN_GAIN_PER_M * s[:, 2]), 0] = 0.0
         self.covered_m2 = float(np.count_nonzero(self.passes[-1])) * g.res ** 2
         k = int(np.argmax(s[:, 0])) if len(s) else 0
         if len(s) == 0 or s[k, 0] <= 0.0:
@@ -224,13 +277,73 @@ class CoverageAgent(FrontierAgent):
         print(f"  [COVERAGE] target ({wx:.2f}, {wy:.2f}): {s[k, 1] * g.res ** 2:.1f} m2 of new floor on a {s[k, 2]:.1f} m way")
         return self._publish(t, self.target)
 
+    def _next_room(self, t, p, dist, blocked):
+        """Cell to drive to in order to enter a room that has not been entered, None when there is none, "wait" while a
+        closed door is looked at once more."""
+        g = self.grid
+        if self.room_goal is not None:
+            x, y = self.room_goal
+            d, cell = self._query_geodesic_dist(dist, *g.world_to_grid(x, y), search_radius=6)
+            if math.hypot(x - p.x, y - p.y) < 0.35:
+                self.entered.append((p.x, p.y))
+                self.room_goal = None
+                print(f"  [COVERAGE] room entered at {t:.0f} s ({len(self.entered)} so far)")
+            elif np.isfinite(d):
+                self._closed_t = None
+                if d < self._room_best[0] - 0.2:
+                    self._room_best = (d, t)
+                if t - self._room_best[1] < 20.0:
+                    return cell
+            elif self._closed_t is None or t - self._closed_t < 3.0:
+                self.recheck = self._closed_t is None
+                self._closed_t = t if self._closed_t is None else self._closed_t
+                return "wait"
+            if self.room_goal is not None:           # no way there any more, or no progress: try the others first
+                print(f"  [COVERAGE] room at ({x:.1f}, {y:.1f}) given up for now: " +
+                      ("no progress" if np.isfinite(d) else "the way is closed on the map"))
+                self.bad.append((x, y, t))
+                self.room_goal = self._closed_t = None
+        room, inner = split_rooms(g.grid_log_odds, g.thresh_free, g.thresh_occ, g.res)
+        n = int(room.max()) + 1
+        done = np.bincount(inner[self.been > 0], minlength=n) * g.res >= ROOM_IN_M
+        for x, y in self.entered + [self.return_point or (p.x, p.y)]:
+            cx, cy = g.world_to_grid(x, y)
+            done[room[cy, cx]] = True
+        area = np.bincount(room[self.passes[-1] == 0], minlength=n) * g.res ** 2
+        done |= area < ROOM_MIN_M2
+        done[0] = True
+        self.rooms, self.new_rooms = n - 1, int(np.count_nonzero(~done))
+        import cv2
+        best = None
+        for r in np.nonzero(~done)[0]:
+            ys, xs = np.nonzero((inner == r) & np.isfinite(dist))
+            if len(ys) == 0:
+                continue
+            y0, x0 = ys.min() - 1, xs.min() - 1
+            m = np.zeros((ys.max() - y0 + 2, xs.max() - x0 + 2), np.uint8)
+            m[ys - y0, xs - x0] = 1
+            i = int(np.argmax(cv2.distanceTransform(m, cv2.DIST_L2, 5)[ys - y0, xs - x0]))      # the widest place
+            wx, wy = g.grid_to_world(int(xs[i]), int(ys[i]))
+            if any(math.hypot(wx - bx, wy - by) < 0.8 for bx, by, _ in self.bad):
+                continue
+            d = float(dist[ys[i], xs[i]])
+            if best is None or d < best[0]:
+                best = (d, (int(xs[i]), int(ys[i])), wx, wy, area[r])
+        if best is None:
+            return None
+        self.room_goal, self._room_best, self._closed_t = (best[2], best[3]), (best[0], t), None
+        print(f"  [COVERAGE] entering the room at ({best[2]:.1f}, {best[3]:.1f}): {best[4]:.1f} m2 of its floor seen so far, "
+              f"{self.new_rooms} room(s) not entered yet")
+        return best[1]
+
     def _go_home(self, t, p, dist, inflated, d_home, cell):
         self.state = "RETURN"
         d = math.hypot(self.return_point[0] - p.x, self.return_point[1] - p.y)
         if d < 0.5 and self._home_t is None:
             self._home_t = t
-        # As close as it gets: 0.15 m, or within 0.5 m when something now stands on the start point.
-        if d < 0.15 or (d < 0.5 and t - self._home_t > 12.0):
+        # On the start point; or nearly, when it does not get closer; or within 0.5 m when something now stands on it.
+        # (Accepting 0.15 m at once made the robot stop 13 cm short, measured with a tape, run limo_20261221_144912.)
+        if d < 0.05 or (d < 0.5 and t - self._home_t > (8.0 if d < 0.15 else 14.0)):
             if not self.returned:
                 print(f"  [COVERAGE] back at the start, {d:.2f} m from it by the robot's own estimate")
             self.returned = True

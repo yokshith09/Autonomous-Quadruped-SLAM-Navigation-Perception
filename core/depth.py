@@ -17,7 +17,8 @@ import numpy as np
 
 class DepthObstacles:
     def __init__(self, cam_x=0.10, cam_y=0.0, height_m=0.15, pitch_deg=0.0, min_h=0.04, max_h=0.40,
-                 min_range=0.25, max_range=2.5, stride=6, slope_slack=0.0):
+                 min_range=0.25, max_range=2.5, stride=6, slope_slack=0.0, cam_yaw=0.0):
+        self.cam_yaw = cam_yaw                  # direction the camera looks in, rad to the left of straight ahead
         self.cam_x, self.cam_y = cam_x, cam_y   # camera position on the robot (m, robot frame); profile values
         self.min_h, self.max_h = min_h, max_h   # obstacle band above the floor (robot is about 0.25 m tall)
         self.min_range, self.max_range = min_range, max_range
@@ -61,6 +62,12 @@ class DepthObstacles:
         z = depth_m[::s, ::s]
         v, u = np.mgrid[0:depth_m.shape[0]:s, 0:depth_m.shape[1]:s]
         ok = np.isfinite(z) & (z >= self.min_range) & (z <= self.max_range)
+        # Flying pixels: at the edge of a thing the camera reports points between it and the background. They agree with
+        # neither neighbour (2 pixels to the left and right). At a door post they drew an obstacle into the free doorway.
+        c = np.arange(0, depth_m.shape[1], s)
+        a, b = depth_m[::s, np.maximum(c - 2, 0)], depth_m[::s, np.minimum(c + 2, depth_m.shape[1] - 1)]
+        with np.errstate(invalid="ignore"):
+            ok &= np.minimum(np.abs(z - a), np.abs(z - b)) <= 0.05 * z
         z, u, v = z[ok], u[ok], v[ok]
         return np.column_stack([(u - cx) * z / fx, (v - cy) * z / fy, z])
 
@@ -113,7 +120,8 @@ class DepthObstacles:
             return np.zeros((0, 2)), np.zeros((0, 2))
         p = self.cloud(depth_m)
         h = self.heights(p)
-        xy = np.column_stack([p @ self.fwd + self.cam_x, p @ self.left + self.cam_y])
+        f, q, c, s = p @ self.fwd, p @ self.left, math.cos(self.cam_yaw), math.sin(self.cam_yaw)
+        xy = np.column_stack([c * f - s * q + self.cam_x, s * f + c * q + self.cam_y])
         slack = self.slope_slack * p[:, 2]   # 1 deg of tilt error is 1.7 cm per metre: be less sure further away
         return xy[(h >= self.min_h + slack) & (h <= self.max_h)], xy[np.abs(h) < 0.02 + slack]
 
@@ -130,7 +138,7 @@ def depth_to_metres(msg_data, height, width, step, encoding):
 
 class CameraLayer:
     """Grid-sized log-odds layer written only by the camera. Occupied cells are forced occupied in the map."""
-    HIT, MISS, LO, HI, OCC = 0.85, -0.4, -2.0, 3.5, 1.2
+    HIT, MISS, LO, HI, OCC = 0.85, -0.4, -2.0, 3.5, 1.2     # an obstacle after 2 sightings (3: low bars were touched)
 
     def __init__(self, shape):
         self.L = np.zeros(shape, np.float32)
@@ -138,7 +146,9 @@ class CameraLayer:
         self.last_in_view = np.full(shape, -1e9, np.float32)
         self.first_view_since_seen = np.full(shape, 1e9, np.float32)
 
-    def update(self, grid, obstacle_w, floor_w, t=0.0):
+    def update(self, grid, obstacle_w, floor_w, t=0.0, min_points=1):
+        """min_points: obstacle points a cell needs in one frame. Depth cameras give stray points at the edges of things
+        (a door post drew marks 15 cm into the free doorway); a real object fills a cell with a dozen."""
         fv = self.first_view_since_seen.reshape(-1)
         for pts, delta in ((floor_w, self.MISS), (obstacle_w, self.HIT)):
             if len(pts) == 0:
@@ -146,7 +156,9 @@ class CameraLayer:
             gx = np.floor((pts[:, 0] - grid.x_min) / grid.res).astype(int)
             gy = np.floor((pts[:, 1] - grid.y_min) / grid.res).astype(int)
             ok = (gx >= 0) & (gx < grid.width) & (gy >= 0) & (gy < grid.height)
-            cells = np.unique(gy[ok] * grid.width + gx[ok])   # one update per cell per frame
+            cells, n = np.unique(gy[ok] * grid.width + gx[ok], return_counts=True)   # one update per cell per frame
+            if delta > 0:
+                cells = cells[n >= min_points]
             flat = self.L.reshape(-1)
             flat[cells] = np.clip(flat[cells] + delta, self.LO, self.HI)
             self.last_in_view.reshape(-1)[cells] = t

@@ -12,21 +12,31 @@ import numpy as np
 from core.local_motion import safe_cmd, MARGIN
 from core.robot import norm_angle
 
-V_PER_CMD = 0.25   # m/s per unit locomotion command (WALK_CMD 0.75 -> 0.19 m/s, AVOID 0.70 -> 0.175 m/s)
+WALK = 0.75        # locomotion command for walking (WALK_CMD): driven at MAX_V
+WAIT_S = 4.0       # longest wait for a moving obstacle before a way round it is planned
 MAX_V = 0.20       # hard linear speed cap, m/s (ros2_main --max-speed)
 MAX_W = 0.8        # hard turn-rate cap, rad/s
 TURN_GAIN = 1.5    # rad/s per rad of heading error
 HEADING_DEADBAND = 0.03
 LIDAR_Z = 0.10     # height given to lidar points: inside both perception bands (0.04-0.20 map, 0.04-0.60 scan)
-SELF_MASK_M = 0.10 # lidar returns closer than this are the robot itself (ros2_main --self-mask-m; check with --check)
-def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max, yaw_offset=0.0, mask_r=None):
+SELF_MASK_M = 0.04 # lidar returns closer than this are ignored. The robot does not see itself (7 recordings: nothing under 0.17 m in
+                   # free space); the former 0.10 m hid the table that was touched in run limo_20261218_163527
+# Where the lidar sits on the robot: x, y (m from the point the robot turns about) and direction (rad). Measured on 6
+# recordings of 17-21 Dec 2026 by comparing wheel motion with scan motion (evaluation/limo_mount.py): x 0.10-0.13 m,
+# y -0.02..+0.02 m, -10.3..-10.6 deg. Until 21 Dec it was taken as (0, 0, 0): the robot braked 12 cm too early and the
+# camera and lidar drew the same door post in two places.
+LIDAR_MOUNT = (0.12, 0.0, math.radians(-10.5))
+
+
+def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max, yaw_offset=0.0, mask_r=None, mount=None):
     """LaserScan ranges -> (N, 2) points in the base frame (x forward, y left). Drops inf/nan, out-of-range and
-    self-hits. yaw_offset: lidar mounting rotation about z (0 for the LIMO launch file's base_link -> laser_frame)."""
+    self-hits. mount: (x, y, yaw) of the lidar, default LIDAR_MOUNT; yaw_offset: added to its direction."""
+    mx, my, myaw = LIDAR_MOUNT if mount is None else mount
     mask_r = SELF_MASK_M if mask_r is None else mask_r
     r = np.asarray(ranges, dtype=np.float64)
-    a = angle_min + yaw_offset + angle_increment * np.arange(len(r))
+    a = angle_min + yaw_offset + myaw + angle_increment * np.arange(len(r))
     ok = np.isfinite(r) & (r >= max(range_min, mask_r)) & (r <= range_max)
-    return np.column_stack([r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])])
+    return np.column_stack([r[ok] * np.cos(a[ok]) + mx, r[ok] * np.sin(a[ok]) + my])
 
 
 def yaw_from_quat(x, y, z, w):
@@ -66,6 +76,10 @@ class LimoRobot:
         self._pts, self._pts_seq = None, -1
         self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles
         self.map_points = None     # callable -> (N, 2) robot-frame map obstacles where the lidar is blind (behind)
+        self.moving_points = None  # callable -> (N, 2) robot-frame points of people and other moving things
+        self.moving = None         # core.local_motion.MovingObstacles
+        self.waiting_s = 0.0       # standing still for somebody to pass
+        self.waits = 0
         self.safety_stops = 0      # control steps on which forward motion was refused
         self.v_sent = self.w_sent = 0.0
         self.refused = False       # the last command asked for motion and none of it was allowed
@@ -106,11 +120,19 @@ class LimoRobot:
         v = max(-MAX_V, min(MAX_V, v))
         moving = abs(v) > 1e-3 or abs(w) > 1e-3
         v_ok, w_ok = safe_cmd(self.near_points(), v, w, margin) if moving else (0.0, 0.0)
+        waiting = (moving and self.moving is not None and (v_ok != 0.0 or w_ok != 0.0)
+                   and not self.moving.clear(self.moving_points(), v_ok, w_ok))
+        if waiting:
+            v_ok = w_ok = 0.0
+            self.waits += self.waiting_s == 0.0
+        self.waiting_s = self.waiting_s + dt if waiting else 0.0
         if v > 0.0 and v_ok == 0.0:
             self.safety_stops += 1
         # A small steering correction that is still allowed is no progress when the robot was asked to drive.
         self.refused = moving and v_ok == 0.0 and (abs(w_ok) < 1e-3 or (abs(v) > 1e-3 and abs(w_ok) < 0.15))
-        self.blocked_s = self.blocked_s + dt if self.refused else 0.0
+        # Waiting for a person is no blockage (they move on), unless it takes longer than WAIT_S.
+        self.blocked_s = self.blocked_s + dt if self.refused and (not waiting or self.waiting_s > WAIT_S) else (
+            self.blocked_s if waiting else 0.0)
         self.v_sent, self.w_sent = v_ok, w_ok
         self.io.cmd_vel(v_ok, w_ok)
 
@@ -125,7 +147,7 @@ class LimoRobot:
         self._send(0.0)
 
     def apply_gait(self, t, speed):
-        self._send(V_PER_CMD * speed)
+        self._send(MAX_V * min(1.0, speed / WALK))
 
     def stop_motors(self):
         self._send(0.0)

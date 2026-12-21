@@ -96,7 +96,12 @@ The robot stands still for 5 s (gyro calibration), then explores, then drives ba
 Watch it; Ctrl+C or the app stops it. `--record` also saves the raw lidar, odometry and IMU (`runs/<id>/bag/`, with
 `ros2 bag record`) so a problem can be replayed on the PC.
 
-**If it gets stuck:** after 1.2 s of refused motion it prints `[MANOEUVRE]` with the moves it will make (turn / drive,
+**What it says:** `[START]` = it first drives a short way straight, because the lidar cannot see beside its rear;
+`[COVERAGE] entering the room at (x, y)` / `room entered` = rooms come first, nearest first, driven to their middle;
+`given up for now` = the way in was closed on the map or it made no progress (it tries again after 60 s);
+`[RETURN]` = time to go home. `summary.json` has `waits_for_people`.
+
+**If it gets stuck:** after 0.6 s of refused motion it prints `[MANOEUVRE]` with the moves it will make (turn / drive,
 also backwards). `[BUMP]` means it pushed against something without moving and now backs away. Only after 10 s without
 progress the older ladder follows (`[RECOVERY]`: forget nearby marks, turn once round, go back along the path).
 `summary.json` has `longest_stall_s`, `manoeuvres`, `manoeuvres_failed`, `bumps` and `covered_m2`.
@@ -105,12 +110,22 @@ progress the older ladder follows (`[RECOVERY]`: forget nearby marks, turn once 
 the robot's own screen (a Firefox `glxtest` warning is harmless).
 
 **Live map and camera:** while the program runs, open `http://<robot-ip>:8080` in a browser on the PC (same Wi-Fi; the
-robot IP is the one used for ssh). It refreshes every second: map (green = path driven, yellow = plan), status line,
-and the camera image if the camera driver runs (see above). Depth-camera obstacles are drawn orange. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
+robot IP is the one used for ssh). The map shows the room layout: black = wall or obstacle
+(lidar and camera together), white = seen floor, green = explored floor, grey = not seen, blue = path driven, orange =
+plan and target, red = robot, S = start. Below it the status line and the camera image. The next picture is loaded only
+when the last one has arrived. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
 
 The terminal shows `mapped .. m2`: the floor area seen as free. The `explored %` of older runs was that area as a share
 of the whole 16 x 16 m map window, not of the room, so 25 % was about 64 m2. It keeps rising while the robot stands
 still because the lidar keeps filling in cells it sees far away. **[send]** `summary.json`, `map.png` and the terminal output.
+
+**After a sensor was moved or replaced:** the program needs the exact place and direction of the lidar and the camera.
+Record two runs with `--record`, copy them to the PC and run `python -m evaluation.limo_mount runs/<id1> runs/<id2>`; put
+the result into `core/limo.py` (`LIDAR_MOUNT`) and `config/scenes/limo.json` (`camera_x_m`, `camera_y_m`,
+`camera_yaw_deg`). A wrong lidar direction of 10 degrees was enough to close all room doors on the map.
+
+**Terminal reacts slowly over ssh:** during a run, look at the processor load with `uptime` and `top` on the robot and at
+the Wi-Fi with `ping <robot-ip>` on the PC. Close the live page on all but one screen.
 
 ## 8. Longer runs
 

@@ -115,8 +115,15 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 
 ## 10. LIMO Pro (branch `limo-ros2-robot`, 2026-12-21)
 
-- The version of 21 Dec has only been tested in simulation and on recorded data; robot runs are pending.
-- People who do not give way are still touched in simulation (0-5 per 300 s run).
+- Commit `8c1c19d` drove three robot runs on 21 Dec without a reported collision, but entered no room. The corrections
+  of 22 Dec (sensor mounting, rooms first) are tested in simulation and on recordings only; robot runs are pending.
+- People who do not give way are still touched: 4 of 20 simulated runs, one touch each; they also walk into the robot.
+- At 0.15 m/s five minutes are enough for the three rooms of the lab but not for its hall (30 % of the floor covered in
+  simulation, 55 % at 0.25 m/s).
+- The sensor mounting (`core/limo.py` `LIDAR_MOUNT`, `limo.json` `camera_*`) is measured, not from a data sheet. Measure
+  again with `evaluation/limo_mount.py` after a sensor was moved.
+- The map is remembered within a run only; every run starts with an empty map.
+- Slow typing over ssh during a run was reported (21 Dec) and has not been measured on the robot.
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).

@@ -10,16 +10,19 @@ from socketserver import ThreadingMixIn
 
 import numpy as np
 
-PAGE = b"""<!doctype html><html><head><meta charset="utf-8"><title>LIMO live</title>
-<style>body{background:#222;color:#eee;font:14px monospace;margin:8px}img{max-width:49vw;max-height:85vh;
-vertical-align:top;margin-right:4px}</style></head><body><div id="s">connecting...</div>
-<img id="m" alt="map"><img id="c" alt="no camera image (is the camera launched?)">
+PAGE = b"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>LIMO live</title>
+<style>body{background:#f4f4f4;color:#222;font:15px sans-serif;margin:8px}#s{margin:4px 0 8px}#s b{margin-right:18px}
+#w{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}#m{flex:3 1 560px;max-width:100%;max-height:90vh;object-fit:contain}
+#c{flex:1 1 240px;max-width:420px}</style></head><body><div id="s">connecting...</div>
+<div id="w"><img id="m" alt="map"><img id="c" alt="no camera image (is the camera launched?)"></div>
 <script>
-function tick(){var t=Date.now();
- document.getElementById('m').src='/map.png?'+t; document.getElementById('c').src='/camera.jpg?'+t;
- fetch('/status.json?'+t).then(r=>r.json()).then(j=>{document.getElementById('s').textContent=
-  Object.keys(j).map(k=>k+': '+j[k]).join('   ')}).catch(e=>{document.getElementById('s').textContent='robot program not running'});}
-setInterval(tick,1000); tick();
+function g(i){return document.getElementById(i)}
+// The next picture is asked for only after the last one has arrived: a slow Wi-Fi then shows fewer pictures, not old ones.
+function load(i,u,ms){var e=g(i),n=function(){setTimeout(function(){e.src=u+'?'+Date.now()},ms)};e.onload=n;e.onerror=n;e.src=u}
+load('m','/map.png',1000);load('c','/camera.jpg',1500);
+setInterval(function(){fetch('/status.json?'+Date.now()).then(r=>r.json()).then(j=>{g('s').innerHTML='';
+ Object.keys(j).forEach(k=>{var b=document.createElement('b');b.textContent=k+': '+j[k];g('s').appendChild(b)})})
+ .catch(e=>{g('s').textContent='robot program not running'})},1000);
 </script></body></html>"""
 
 
@@ -92,67 +95,80 @@ def start(port, get_map_bgr, get_camera_msg, get_status):
 ROBOT_L, ROBOT_W = 0.322, 0.220   # LIMO Pro body, m
 
 
-def render_map(grid, cam_occ, pose, trail, path, start=(0.0, 0.0), scale=4, info_lines=()):
-    """Map for people (BGR): what each colour means is printed under it. Cropped to the seen area, +y up.
-    grey = unknown, white = free (seen by the lidar), red = obstacle seen by the lidar, orange = obstacle seen only by
-    the depth camera, pale green = floor within 0.5 m of the driven path (visited), green line = path driven,
-    yellow = current plan, cyan = frontier (free cell next to unknown: still to explore), blue square = start."""
+def layout(grid, cam_occ=None):
+    """-> (floor, solid): the room layout for people. One kind of obstacle, whichever sensor saw it: camera marks beside a
+    wall or leg that the lidar has as well are the same object and are not drawn twice. Specks are left out."""
     import cv2
     lo = grid.grid_log_odds
-    free, occ = lo <= grid.thresh_free, lo >= grid.thresh_occ
-    img = np.full(lo.shape + (3,), 60, np.uint8)
-    img[free] = (230, 230, 230)
-    def to_px(x, y):
-        return int((x - grid.x_min) / grid.res), int((y - grid.y_min) / grid.res)
-    if len(trail) > 1:
-        tr = np.zeros(lo.shape, np.uint8)
-        cv2.polylines(tr, [np.array([to_px(x, y) for x, y in trail], np.int32)], False, 1, 1)
-        visited = cv2.dilate(tr, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))) > 0
-        img[visited & free] = (200, 235, 200)
-    unknown = ~free & ~occ
-    frontier = free & (cv2.dilate(unknown.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
-    img[frontier] = (230, 200, 0)
-    img[occ] = (40, 40, 220)
+    occ, free = lo >= grid.thresh_occ, lo <= grid.thresh_free
+    k3 = np.ones((3, 3), np.uint8)
     if cam_occ is not None:
-        img[cam_occ] = (0, 140, 255)
-    known = free | occ
-    ys, xs = np.nonzero(known)
-    if len(xs):
-        m = int(1.0 / grid.res)
-        x0, x1 = max(0, xs.min() - m), min(lo.shape[1], xs.max() + m + 1)
-        y0, y1 = max(0, ys.min() - m), min(lo.shape[0], ys.max() + m + 1)
-    else:
-        x0, y0, x1, y1 = 0, 0, lo.shape[1], lo.shape[0]
+        lidar = occ & ~cam_occ
+        occ = lidar | (cam_occ & (cv2.dilate(lidar.astype(np.uint8), k3) == 0))
+    free = cv2.morphologyEx(free.astype(np.uint8), cv2.MORPH_CLOSE, k3) > 0           # single unseen cells in seen floor
+    _, lab, st, _ = cv2.connectedComponentsWithStats((free & ~occ).astype(np.uint8), connectivity=4)
+    big = st[:, cv2.CC_STAT_AREA] * grid.res ** 2 > 0.3                               # slivers seen past a wall
+    big[0] = False
+    floor = big[lab]
+    solid = occ & (cv2.dilate(floor.astype(np.uint8), k3) > 0)                       # only what borders on that floor
+    return floor & ~solid, solid
+
+
+def render_map(grid, cam_occ, pose, trail, path, start=(0.0, 0.0), scale=4, info_lines=(), covered=None, target=None):
+    """Floor plan for people (BGR), cropped to the seen area, +y up. Grey: not seen. White: floor. Black: walls and
+    obstacles. Green: floor already explored. Blue line: driven. Orange: plan and target. S: start."""
+    import cv2
+    floor, solid = layout(grid, cam_occ)
+    img = np.full(floor.shape + (3,), 190, np.uint8)
+    img[floor] = (255, 255, 255)
+    if covered is not None:
+        img[(covered > 0) & floor] = (190, 235, 190)
+    img[solid] = (30, 30, 30)
+
+    def to_px(x, y):
+        return (x - grid.x_min) / grid.res, (y - grid.y_min) / grid.res
+    ys, xs = np.nonzero(floor | solid)
+    m = int(0.5 / grid.res)
+    x0, x1 = (max(0, xs.min() - m), min(floor.shape[1], xs.max() + m + 1)) if len(xs) else (0, floor.shape[1])
+    y0, y1 = (max(0, ys.min() - m), min(floor.shape[0], ys.max() + m + 1)) if len(xs) else (0, floor.shape[0])
     img = cv2.resize(img[y0:y1, x0:x1], None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+
     def P(x, y):
         px, py = to_px(x, y)
-        return int((px - x0 + 0.5) * scale), int((py - y0 + 0.5) * scale)
-    if path:
-        cv2.polylines(img, [np.array([P(*p) for p in path], np.int32)], False, (0, 220, 255), 2)
+        return int((px - x0) * scale), int((py - y0) * scale)
+    line = lambda pts, col, w: cv2.polylines(img, [np.array([P(*q) for q in pts], np.int32)], False, col, w, cv2.LINE_AA)
     if len(trail) > 1:
-        cv2.polylines(img, [np.array([P(x, y) for x, y in trail], np.int32)], False, (0, 160, 0), 2)
-    sx, sy = P(*start)
-    cv2.rectangle(img, (sx - 6, sy - 6), (sx + 6, sy + 6), (200, 80, 0), 2)
+        line([(x, y) for x, y in trail], (200, 110, 30), 2)
+    if path:
+        line(path, (0, 140, 255), 2)
+    if target is not None:
+        cv2.circle(img, P(*target), 7, (0, 140, 255), 2, cv2.LINE_AA)
     x, y, yaw = pose
     c, s = math.cos(yaw), math.sin(yaw)
-    corners = [(x + c * a - s * b, y + s * a + c * b) for a, b in
-               ((ROBOT_L / 2, ROBOT_W / 2), (ROBOT_L / 2, -ROBOT_W / 2), (-ROBOT_L / 2, -ROBOT_W / 2),
-                (-ROBOT_L / 2, ROBOT_W / 2))]
-    cv2.polylines(img, [np.array([P(*q) for q in corners], np.int32)], True, (200, 0, 200), 2)
-    cv2.line(img, P(x, y), P(x + 0.3 * c, y + 0.3 * s), (200, 0, 200), 2)
+    B = lambda a, b: P(x + c * a - s * b, y + s * a + c * b)
+    L, W = ROBOT_L / 2, ROBOT_W / 2
+    cv2.fillPoly(img, [np.array([B(L, W), B(L, -W), B(-L, -W), B(-L, W)], np.int32)], (60, 60, 220), cv2.LINE_AA)
+    cv2.fillPoly(img, [np.array([B(L + 0.12, 0), B(L, W), B(L, -W)], np.int32)], (60, 60, 220), cv2.LINE_AA)   # nose
     img = cv2.flip(img, 0)   # +y up
-    bar = int(1.0 / grid.res * scale)   # 1 m scale bar
     h = img.shape[0]
-    cv2.line(img, (10, h - 12), (10 + bar, h - 12), (0, 0, 0), 3)
-    cv2.putText(img, "1 m", (14 + bar, h - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
-    legend = ["grey unknown | white free | red obstacle (lidar) | orange obstacle (depth camera) | cyan frontier",
-              "pale green visited (0.5 m around path) | green path driven | yellow plan | blue start | magenta robot"]
-    lines = legend + list(info_lines)
-    pad = np.full((18 * len(lines) + 8, max(img.shape[1], 720), 3), 255, np.uint8)
-    for i, t in enumerate(lines):
-        cv2.putText(pad, t, (6, 18 * (i + 1)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
+    sx, sy = P(*start)
+    cv2.putText(img, "S", (sx - 6, h - sy + 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (160, 0, 160), 2, cv2.LINE_AA)
+    bar = int(1.0 / grid.res * scale)   # 1 m scale bar
+    pad = np.full((52 + 18 * len(info_lines), max(img.shape[1], 640), 3), 255, np.uint8)
+    text = lambda t, x_, y_: cv2.putText(pad, t, (x_, y_), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+    x_ = 8
+    for col, name in (((30, 30, 30), "wall / obstacle"), ((190, 235, 190), "explored"), ((255, 255, 255), "seen, not explored"),
+                      ((190, 190, 190), "not seen"), ((200, 110, 30), "driven"), ((0, 140, 255), "plan")):
+        cv2.rectangle(pad, (x_, 6), (x_ + 14, 20), col, -1)
+        cv2.rectangle(pad, (x_, 6), (x_ + 14, 20), (90, 90, 90), 1)
+        text(name, x_ + 19, 18)
+        x_ += 27 + int(7.6 * len(name))
+    cv2.line(pad, (8, 38), (8 + bar, 38), (0, 0, 0), 3)
+    text("1 m      red: robot    S: start", 14 + bar, 42)
+    for i, t in enumerate(info_lines):
+        text(t, 8, 60 + 18 * i)
     if img.shape[1] < pad.shape[1]:
-        img = cv2.copyMakeBorder(img, 0, 0, 0, pad.shape[1] - img.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        img = cv2.copyMakeBorder(img, 0, 0, 0, pad.shape[1] - img.shape[1], cv2.BORDER_CONSTANT, value=(190, 190, 190))
     return np.vstack([img, pad])
 
 

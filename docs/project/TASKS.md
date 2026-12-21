@@ -53,6 +53,9 @@ Robot port (branch `limo-ros2` only): tasks L1-L11 in `LIMO_ROS2_PORT.md`. Done 
 LIMO robot, 21 Dec 2026: O1-O5, O7 and O8 of `HANDOFF_ANTIGRAVITY.md` are addressed in code and in simulation, O6 (people)
 partly. Open: **[owner]** robot runs S1-S6 with tape measurements, then the before/after table with
 `python -m evaluation.limo_results runs/<id> ...`.
+22 Dec 2026: three robot runs of `8c1c19d` evaluated (no room entered), causes corrected, see
+`docs/results/limo_rebuild_2026-12-21.md` sections 5-7. Open: **[owner]** robot runs of the corrected version (first
+0.15 m/s, then 0.25 m/s); processor load and Wi-Fi during a run (slow ssh).
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 

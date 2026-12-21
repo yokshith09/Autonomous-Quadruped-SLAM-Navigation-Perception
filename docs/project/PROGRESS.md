@@ -678,3 +678,19 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   t = 0); fixed and repeated.
 - **Not verified on the robot yet.**
 - Next: robot runs S1-S6 (`HANDOFF_ANTIGRAVITY.md` section 7), then the results table.
+
+## 2026-12-22 - LIMO: why the rooms were not entered; sensor mounting, rooms first, curves
+
+- Robot runs of `8c1c19d` on 21 Dec: `limo_20261221_143620`, `_144912`, `_150122`. No reported collision, back at the start
+  (13 cm by tape in the second run), no freeze. No room entered; brake - turn - drive.
+- Causes, from the recordings: lidar taken as centred (it is 0.12 m ahead, turned -10.5 deg; camera +3 deg); the
+  hidden-floor rule closed all three doors; floor seen from the door counted as covered; map window too small.
+- Changed: `evaluation/limo_mount.py` (new, measures the mounting), `core/limo.py`, `core/depth.py`, `core/grid.py`,
+  `core/local_motion.py` (curves, waiting for moving people), `agents/coverage_agent.py` (rooms first, no long trips for
+  small patches, start point within 5 cm), `core/live_view.py` (one clear layout), `ros2_main.py`, `limo.json`.
+- Correction: the chair leg of run 111233 was 16 cm ahead of the bumper, not 4 cm (wrong lidar position).
+- Correction: simulated wheels stood still while a person gave way; people runs repeated after the fix.
+- Checks: 147 tests pass; hard-mode simulation: 70 runs without people, 0 with a touch, every room entered, all within
+  0.3 m of the start; 20 runs with people, 4 with one touch; ROS 2 Foxy rehearsal: see the results document.
+- **The corrected version has not run on the robot yet.**
+- Next: robot runs at 0.15 and 0.25 m/s, then the results table.

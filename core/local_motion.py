@@ -24,19 +24,33 @@ HORIZON_S = 0.7              # a command must stay clear for this long (motor la
 
 RES = 0.025                  # manoeuvre search cell
 WIN = 1.1                    # searched half-window, m
+CURVE_R = 0.25               # m, radius of the curves driven without stopping
 NH = 24                      # headings (15 deg); collisions are also checked half way between them
 
 
 @njit(cache=True)
 def _cmd_ok(pts, v, w, margin, horizon):
-    """False when the body (+ margin) meets a point within the horizon. A point already closer than the margin only
-    forbids motions that bring it nearer still, so the robot can always move away."""
+    """False when the body (+ margin) meets a point within the horizon. A point already closer than the margin (a table
+    edge or door frame beside the robot) only forbids motions that bring it nearer still, so the robot can always move
+    away. Along something it already stands beside (a table edge, a door frame) it may go on at the distance it has now;
+    that smaller distance counts for the points on that side only, never for what is in front or on the other side."""
     n = 7
+    left = right = 1.0                      # free space beside the body
+    for i in range(pts.shape[0]):
+        gap = abs(pts[i, 1]) - HW
+        if abs(pts[i, 0]) < HL and gap > -0.02:
+            if pts[i, 1] > 0:
+                left = min(left, gap)
+            else:
+                right = min(right, gap)
     for i in range(pts.shape[0]):
         x, y = pts[i, 0], pts[i, 1]
         c0 = max(abs(x) - HL, abs(y) - HW)
         if c0 < -0.02:                      # well inside the body: the robot sees itself, or an old mark
             continue
+        lim = min(margin, max(TIGHT / 2, c0 - 0.004))
+        if abs(y) > HW:
+            lim = min(lim, max(TIGHT / 2, (left if y > 0 else right) - 0.004))
         for k in range(1, n + 1):
             t = horizon * k / n
             a = w * t
@@ -47,7 +61,7 @@ def _cmd_ok(pts, v, w, margin, horizon):
             c, s = math.cos(a), math.sin(a)
             dx, dy = x - px, y - py
             ck = max(abs(c * dx + s * dy) - HL, abs(-s * dx + c * dy) - HW)
-            if ck < margin and ck < c0 - 0.004:
+            if ck < lim and ck < c0 - 0.004:
                 return False
     return True
 
@@ -58,12 +72,6 @@ def safe_cmd(pts, v, w, margin=MARGIN):
         return v, w
     p = np.asarray(pts, dtype=np.float64)
     p = np.ascontiguousarray(p[np.hypot(p[:, 0], p[:, 1]) < 0.6])
-    # Already closer than the margin to something beside the robot (a table edge, a door frame): it may go on along it at
-    # the distance it has now, not nearer.
-    c = np.maximum(np.abs(p[:, 0]) - HL, np.abs(p[:, 1]) - HW)
-    c = c[c > -0.02]
-    if len(c):
-        margin = min(margin, max(TIGHT / 2, float(np.min(c)) - 0.004))
     for f in ((1.0, 0.6, 0.35) if abs(v) > 1e-6 else ()):
         if _cmd_ok(p, v * f, w * f, margin, HORIZON_S):
             return v * f, w * f
@@ -151,7 +159,7 @@ def _search(vol, known, n, tx, ty, rev_cost, unk_cost, w_d, w_turn, w_err, first
             if sc < best_s:
                 best_s, best = sc, cur
         a = 2 * math.pi * h / NH
-        for mv in range(4):
+        for mv in range(6):
             if cur == s0 and not first_ok[mv]:
                 continue
             if mv < 2:                       # turn 15 deg; the pose half way is checked too
@@ -167,6 +175,20 @@ def _search(vol, known, n, tx, ty, rev_cost, unk_cost, w_d, w_turn, w_err, first
                     ky = int(round((y - HL * math.sin(b) + q * HW * math.cos(b)) / RES)) + half
                     if not (0 <= kx < n and 0 <= ky < n and known[ky, kx]):
                         c += 0.10
+            elif mv >= 4:                    # curve: 15 deg on the way forward, no stop needed
+                dh = 1 if mv == 4 else -1
+                nh = (h + dh) % NH
+                b = a + dh * math.pi / NH    # chord direction, and the heading half way
+                ds = CURVE_R * 2.0 * math.pi / NH
+                nx, ny = x + ds * math.cos(b), y + ds * math.sin(b)
+                nix, niy = int(round(nx / RES)) + half, int(round(ny / RES)) + half
+                jx, jy = int(round(0.5 * (x + nx) / RES)) + half, int(round(0.5 * (y + ny) / RES)) + half
+                if (nix < 0 or niy < 0 or nix >= n or niy >= n or vol[(2 * h + dh) % (2 * NH), jy, jx]
+                        or vol[2 * nh, niy, nix]):
+                    continue
+                kx = int(round((nx + HL * math.cos(b)) / RES)) + half
+                ky = int(round((ny + HL * math.sin(b)) / RES)) + half
+                c = ds + 0.01 + (0.0 if 0 <= kx < n and 0 <= ky < n and known[ky, kx] else ds * unk_cost)
             else:
                 sg = 1.0 if mv == 2 else -1.0
                 nh = h
@@ -213,7 +235,7 @@ def plan_manoeuvre(pts, target, known=None, back_out=False):
     window (2 * WIN / RES + 1 square, robot in the middle, robot frame) of floor that has been seen.
     back_out: boxed in, so getting to any place with room to turn is what counts, also in reverse over floor behind the
     robot that was never seen (slowly; BumpSensor stops it).
-    -> list of ("turn", signed angle) / ("drive", signed metres) moves; [] when the robot cannot improve its place."""
+    -> list of ("turn", signed angle) / ("curve", signed angle, driving forward on CURVE_R) / ("drive", signed metres); [] when the robot cannot improve its place."""
     n = 2 * int(round(WIN / RES)) + 1
     p = np.zeros((0, 2)) if pts is None else np.asarray(pts, dtype=np.float64).reshape(-1, 2)
     p = p[np.abs(p).max(axis=1) < WIN + 0.2] if len(p) else p
@@ -243,7 +265,8 @@ def plan_manoeuvre(pts, target, known=None, back_out=False):
     # The first move must pass the safety check that will run it, or plan and check block each other (simulated run
     # doors_3, 21 Dec: the same refused plan for 30 s).
     first = np.array([safe_cmd(p, v, w, EXEC_MARGIN) == (v, w)
-                      for v, w in ((0.0, 0.6), (0.0, -0.6), (0.08, 0.0), (-0.08, 0.0))])
+                      for v, w in ((0.0, 0.6), (0.0, -0.6), (0.08, 0.0), (-0.08, 0.0),
+                                   (0.08, 0.08 / CURVE_R), (0.08, -0.08 / CURVE_R))])
     path, _ = _search(vol, known, n, float(target[0] * s), float(target[1] * s),
                       *((1.0, 1.0, 1.0, 6.0, 0.0) if back_out else (2.5, 8.0, 3.0, 1.2, 0.4)), first)
     moves = []
@@ -251,7 +274,7 @@ def plan_manoeuvre(pts, target, known=None, back_out=False):
         dh = int(b[2] - a[2])
         if dh:
             dh = dh - NH if dh > NH // 2 else dh + NH if dh < -NH // 2 else dh
-            mv = ("turn", dh * 2 * math.pi / NH)
+            mv = ("turn" if math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3 else "curve", dh * 2 * math.pi / NH)
         else:
             h = 2 * math.pi * a[2] / NH
             mv = ("drive", (b[0] - a[0]) * math.cos(h) + (b[1] - a[1]) * math.sin(h))
@@ -260,6 +283,41 @@ def plan_manoeuvre(pts, target, known=None, back_out=False):
         else:
             moves.append(mv)
     return moves
+
+
+class MovingObstacles:
+    """Lidar points on floor that was clearly free one to two seconds ago: a person, not furniture. They get DYN_MARGIN and
+    a longer look ahead in clear_of_moving(), so the robot stands still before they arrive instead of stopping 10 cm away."""
+    DYN_MARGIN, DYN_HORIZON_S, RANGE_M = 0.25, 1.2, 1.6
+
+    def __init__(self):
+        self.old = []                        # up to two (time, bool grid "was clearly free")
+
+    def update_map(self, t, log_odds, thresh_occ):
+        if self.old and t - self.old[-1][0] < 1.0:
+            return
+        import cv2
+        near_occ = cv2.dilate((log_odds >= thresh_occ).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        self.old = (self.old + [(t, (log_odds <= -1.0) & ~near_occ)])[-2:]
+
+    def points(self, pts, gx, gy):
+        """The moving ones among pts (robot frame); gx, gy: their map cells."""
+        if len(self.old) < 2 or len(pts) == 0:
+            return pts[:0]
+        free = self.old[0][1]
+        ok = ((gx >= 0) & (gy >= 0) & (gx < free.shape[1]) & (gy < free.shape[0])
+              & (np.hypot(pts[:, 0], pts[:, 1]) < self.RANGE_M))
+        ok[ok] = free[gy[ok], gx[ok]]
+        q = pts[ok]
+        if len(q) < 2:
+            return pts[:0]                   # a single beam is noise
+        d = np.hypot(q[:, None, 0] - q[None, :, 0], q[:, None, 1] - q[None, :, 1])
+        return q[(d < 0.12).sum(axis=1) >= 2]
+
+    def clear(self, moving, v, w):
+        """False when driving (v, w) on would bring the body near one of the moving points."""
+        return len(moving) == 0 or _cmd_ok(np.ascontiguousarray(moving, dtype=np.float64), v, w, self.DYN_MARGIN,
+                                           self.DYN_HORIZON_S)
 
 
 class BumpSensor:
@@ -299,7 +357,7 @@ class BumpSensor:
 
 class Manoeuvre:
     """Runs the moves of one plan with feedback from the pose estimate. step() -> (v, w) or None when finished."""
-    TURN_W, DRIVE_V = 0.6, 0.08
+    TURN_W, DRIVE_V, BACK_V = 0.8, 0.12, 0.08
 
     def __init__(self, moves, x, y, yaw):
         self.moves, self.i = moves, 0
@@ -316,23 +374,34 @@ class Manoeuvre:
         self.refused_s = self.refused_s + dt if refused else 0.0
         while self.i < len(self.moves):
             kind, amount = self.moves[self.i]
-            if kind == "turn":
+            if kind != "drive":
                 self.turned += (yaw - self.last_yaw + math.pi) % (2 * math.pi) - math.pi
                 self.last_yaw = yaw
                 left = amount - self.turned
                 if left * math.copysign(1.0, amount) > math.radians(3.0):
+                    if kind == "curve":
+                        return self.DRIVE_V, math.copysign(self.DRIVE_V / CURVE_R, amount)
                     return 0.0, math.copysign(min(self.TURN_W, max(0.25, 1.8 * abs(left))), amount)
             else:
                 h = self.yaw_ref
                 left = amount - ((x - self.x0) * math.cos(h) + (y - self.y0) * math.sin(h))
                 if left * math.copysign(1.0, amount) > 0.012:
                     err = (h - yaw + math.pi) % (2 * math.pi) - math.pi
-                    return math.copysign(self.DRIVE_V, amount), max(-0.25, min(0.25, 1.2 * err))
-            if kind == "turn":
+                    return self.DRIVE_V if amount > 0 else -self.BACK_V, max(-0.25, min(0.25, 1.2 * err))
+            if kind != "drive":
                 self.yaw_ref = yaw
             self.i += 1
             self._enter(x, y, yaw)
         return None
+
+
+def straight_start(pts, want=0.30):
+    """Metres to drive straight ahead before the first turn. The lidar sits at the front and is blind behind: what stands
+    beside the rear half of the body at the start has never been seen, and a turn would swing the rear into it."""
+    p = np.zeros((0, 2)) if pts is None else pts
+    p = p[(np.abs(p[:, 1]) < HW + 0.02) & (p[:, 0] > HL - 0.02)]
+    free = float(np.min(p[:, 0])) - HL - 0.05 if len(p) else want
+    return min(want, free) if free >= 0.05 else 0.0
 
 
 def warmup():

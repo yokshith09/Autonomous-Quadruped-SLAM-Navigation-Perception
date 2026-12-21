@@ -14,7 +14,8 @@ pytest.importorskip("numba")
 from core import local_motion as lm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEGS_111233 = np.array([[0.20, 0.01], [-0.06, -0.31], [0.20, -0.44], [-0.09, 0.25]])   # run limo_20261221_111233, t = 145 s
+LEGS_111233 = np.array([[0.20, 0.01], [-0.06, -0.31], [0.20, -0.44], [-0.09, 0.25]])   # run limo_20261221_111233, t = 145 s,
+#   as the program saw it (lidar taken at the robot centre); really the front leg was at (0.32, -0.03). Kept: it is harder.
 
 
 def line(x0, y0, x1, y1, n=60):
@@ -211,9 +212,80 @@ def test_coverage_waits_for_the_first_map_and_then_ends_at_the_start():
     for t in np.arange(60.0, 90.0, 1.0):
         a.select_frontier(float(t))
     assert a.force_return and not a.returned
-    a.on_pose(PoseMsg(timestamp=91.0, x=0.1, y=0.0, yaw=0.0))
+    a.on_pose(PoseMsg(timestamp=91.0, x=0.13, y=0.0, yaw=0.0))
     a.select_frontier(91.0)
+    assert not a.returned                                                  # 13 cm short is not the start mark
+    a.on_pose(PoseMsg(timestamp=92.0, x=0.03, y=0.0, yaw=0.0))
+    a.select_frontier(92.0)
     assert a.returned
+
+
+def test_rooms_are_found_and_entered_to_the_middle():
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent, split_rooms
+    g = two_rooms()
+    room, _ = split_rooms(g.grid_log_odds, g.thresh_free, g.thresh_occ, g.res)
+    ids = [i for i in np.unique(room) if i]
+    assert len(ids) == 2
+    a = CoverageAgent(MessageBus(), grid_ref=g)
+    a.return_point, a.route_after = (0.0, 0.0), 0.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    m = a.select_frontier(1.0)
+    here, there = room[g.world_to_grid(0.0, 0.0)[::-1]], room[g.world_to_grid(m.target_wx, m.target_wy)[::-1]]
+    assert here > 0 and there > 0 and there != here                        # the other room, not more of this one
+    goal = a.room_goal
+    a.on_pose(PoseMsg(timestamp=2.0, x=goal[0] * 0.6, y=goal[1] * 0.6, yaw=0.0))
+    a.select_frontier(2.0)
+    assert a.room_goal == goal                                             # not dropped at the door
+    a.on_pose(PoseMsg(timestamp=3.0, x=goal[0], y=goal[1], yaw=0.0))
+    a.select_frontier(3.0)
+    assert len(a.entered) == 1 and a.new_rooms == 0
+
+
+def test_flying_pixels_at_an_edge_are_dropped():
+    from core.depth import DepthObstacles
+    cam = DepthObstacles(height_m=0.18, stride=1, max_range=2.0)
+    cam.set_intrinsics([100.0, 0, 50.0, 0, 100.0, 30.0, 0, 0, 1])
+    d = np.full((60, 100), 1.8, np.float32)
+    d[:, :40] = 0.8                                                        # a door post in front of a wall
+    d[:, 40:42] = (1.1, 1.4)                                               # measured between the two: nothing is there
+    z = cam.cloud(d)[:, 2]
+    assert np.count_nonzero((z > 0.85) & (z < 1.75)) == 0 and np.count_nonzero(z < 0.85) == 60 * 40
+
+
+def test_stray_depth_points_draw_no_obstacle():
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid
+    g = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    c = CameraLayer(g.grid_log_odds.shape)
+    leg = np.column_stack([np.full(8, 1.01), np.linspace(0.005, 0.02, 8)])
+    for t in range(4):
+        c.update(g, np.vstack([leg, [[0.5, 0.5]]]), np.zeros((0, 2)), t=float(t), min_points=3)
+    gx, gy = g.world_to_grid(1.01, 0.01)
+    assert c.occupied()[gy, gx] and np.count_nonzero(c.occupied()) == 1
+
+
+def test_no_long_trip_over_explored_floor_for_a_small_patch():
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent
+
+    def goes(x, y):
+        """Does it set out from (x, y) for the 0.5 m2 that is left in the far corner of the other room?"""
+        g = two_rooms()
+        a = CoverageAgent(MessageBus(), grid_ref=g)
+        a.return_point, a.route_after = (0.0, 0.0), 0.0
+        a.entered = [(2.3, 0.0)]                                           # both rooms have been visited
+        a.on_pose(PoseMsg(timestamp=0.0, x=x, y=y, yaw=0.0))
+        cx, cy = g.world_to_grid(3.0, 1.0)
+        for cov in a.passes:
+            cov[:] = 1
+            cov[cy - 5:cy + 9, cx - 6:cx + 9] = 0
+        for t in range(1, 6):
+            if a.select_frontier(float(t)) is not None:
+                return True
+        return False
+
+    assert not goes(-1.0, 0.0) and goes(2.0, 0.6)
 
 
 def test_wrong_floor_plane_of_run_111233_is_rejected():
@@ -239,3 +311,24 @@ def test_whole_program_leaves_the_chair_legs_in_simulation(tmp_path):
     with open(tmp_path / "runs" / "limo_legs_0" / "score.json") as f:
         s = json.load(f)
     assert s["touches"] == 0 and s["driven_m"] > 3.0 and s["home_m"] < 0.3 and not s["errors"]
+
+
+def test_first_drive_is_straight_when_there_is_room():
+    assert lm.straight_start(None) == 0.30
+    assert abs(lm.straight_start(np.array([[lm.HL + 0.20, 0.0], [0.0, 0.13]])) - 0.15) < 1e-9
+    assert lm.straight_start(np.array([[lm.HL + 0.06, 0.05]])) == 0.0
+
+
+def test_waits_for_a_person_but_not_for_furniture():
+    mv = lm.MovingObstacles()
+    L = np.full((80, 80), -2.0)                       # floor known to be free, robot at the centre cell (40, 40)
+    L[40, 50] = 3.0                                   # a table leg 0.5 m ahead that has been there all the time
+    for t in (0.0, 1.0, 2.0):
+        mv.update_map(t, L, 1.0)
+    cells = lambda p: (np.floor(p[:, 0] / 0.05).astype(int) + 40, np.floor(p[:, 1] / 0.05).astype(int) + 40)
+    leg = np.array([[0.51, 0.01], [0.51, 0.03]])
+    person = np.array([[0.42, -0.30], [0.42, -0.26]])
+    assert len(mv.points(leg, *cells(leg))) == 0
+    seen = mv.points(person, *cells(person))
+    assert len(seen) == 2 and len(mv.points(person[:1], *cells(person[:1]))) == 0       # one beam alone is noise
+    assert not mv.clear(seen, 0.15, 0.0) and mv.clear(seen, -0.15, 0.0) and mv.clear(seen[:0], 0.15, 0.0)

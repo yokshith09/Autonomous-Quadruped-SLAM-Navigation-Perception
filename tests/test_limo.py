@@ -28,7 +28,7 @@ class FakeIO:
 
 def test_scan_points_front_is_plus_x_and_bad_beams_dropped():
     ranges = [1.0, float("inf"), 0.05, 2.0, float("nan")]   # beams at 0, 90, 180, 270, 360 deg
-    pts = limo.scan_to_points(ranges, 0.0, math.pi / 2, 0.1, 10.0)
+    pts = limo.scan_to_points(ranges, 0.0, math.pi / 2, 0.1, 10.0, mount=(0.0, 0.0, 0.0))
     assert pts.shape == (2, 2)
     assert np.allclose(pts[0], [1.0, 0.0]) and np.allclose(pts[1], [0.0, -2.0], atol=1e-9)
 
@@ -45,7 +45,7 @@ def test_one_cmd_vel_per_step_with_the_steered_turn_rate():
     r.apply_gait(0.0, 0.75)
     r.stop_motors()                      # next step without steering: no turn
     (v1, w1), (v2, w2) = io.sent
-    assert abs(v1 - min(limo.V_PER_CMD * 0.75, limo.MAX_V)) < 1e-9 and 0 < w1 <= limo.MAX_W
+    assert abs(v1 - limo.MAX_V) < 1e-9 and 0 < w1 <= limo.MAX_W
     assert v2 == 0.0 and w2 == 0.0
 
 
@@ -90,11 +90,20 @@ def test_lidar_agent_publishes_one_scan_msg_per_new_scan():
     agent.step(0.05)                     # same scan: nothing new
     assert len(got) == 1
     m = got[0]
-    assert m.points_2d.shape == (n, 2) and np.allclose(np.hypot(*m.points_2d.T), 2.0)
+    assert m.points_2d.shape == (n, 2)                                     # 2 m round the lidar, not round the robot
+    assert np.allclose(np.hypot(*(m.points_2d - limo.LIDAR_MOUNT[:2]).T), 2.0)
     assert np.all(m.base_points_3d[:, 2] == limo.LIDAR_Z) and 0.04 <= limo.LIDAR_Z <= 0.20
 
 
-def test_forward_motion_refused_with_an_obstacle_at_the_bumper():
+def test_lidar_mounting_turns_ranges_into_robot_coordinates():
+    mx, my, ma = limo.LIDAR_MOUNT                                          # a post 0.10 m in front of the bumper
+    dx, dy = 0.161 + 0.10 - mx, 0.0 - my
+    p = limo.scan_to_points([math.hypot(dx, dy)], math.atan2(dy, dx) - ma, 0.01, 0.05, 10.0)
+    assert np.allclose(p, [[0.261, 0.0]])
+
+
+def test_forward_motion_refused_with_an_obstacle_at_the_bumper(monkeypatch):
+    monkeypatch.setattr(limo, "LIDAR_MOUNT", (0.0, 0.0, 0.0))              # distances below are from the robot centre
     io = FakeIO()
     r = limo.LimoRobot(io)
     io.scan = SimpleNamespace(ranges=[0.20, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
@@ -471,6 +480,7 @@ def test_return_reserve_s():
     from ros2_main import return_reserve_s
     assert abs(return_reserve_s(3.5, 0.15) - 47.2) < 0.1
     assert return_reserve_s(0, 0.15) == 18.0
+    assert return_reserve_s(5.0, 0.15, mean_v=0.08) > return_reserve_s(5.0, 0.15, mean_v=0.14)
 
 
 def test_depth_input_skips_fast_turns_and_allows_slow_turns():

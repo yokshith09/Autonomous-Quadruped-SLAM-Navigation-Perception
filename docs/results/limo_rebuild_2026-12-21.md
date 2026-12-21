@@ -1,14 +1,15 @@
 # LIMO Pro: exploration rebuilt after the freeze of 21 Dec 2026
 
 Real robot data: run folders named below. Simulation: `evaluation/limo_sim.py` runs the real `ros2_main.py` against a
-simulated robot (virtual time). **Simulation results are not robot results.** No robot run of this version exists yet.
+simulated robot (virtual time). **Simulation results are not robot results.** Sections 1-4 describe commit `8c1c19d`;
+its robot runs and the corrections made after them are in sections 5-7.
 
 ## 1. What the raw recording of `limo_20261221_111233` showed (300 s, stood still 233.8 s)
 
 | Finding | Evidence | Fix |
 |---|---|---|
 | Turn direction swapped every 0.45 s beside free floor | `/cmd_vel` 65-95 s and 255-300 s: about 99 steps left, 98 right per 10 s; lidar free all round, so only camera marks blocked it | One safety check that only allows or refuses, one manoeuvre planner that keeps to its plan (`core/local_motion.py`) |
-| 130 s of zero commands, chair leg 4 cm from the bumper | `/cmd_vel` 105-235 s; `/scan`: point at (0.20, 0.01) m | The planner searches forward, reverse and turning moves with the exact body shape |
+| 130 s of zero commands, chair leg close ahead (first given as 4 cm from the bumper; with the measured lidar position it was 16 cm) | `/cmd_vel` 105-235 s; `/scan`: point at (0.20, 0.01) m | The planner searches forward, reverse and turning moves with the exact body shape |
 | Wrong camera floor plane used (0.246 m, +4.7 deg) | 10 clean fits in 23 runs: 0.176-0.183 m, -1.4..-2.1 deg; the floor edge is at the same image row in the photos of 17, 18 and 21 Dec, so the camera never moved | Mounting 0.179 m / -1.8 deg, only clean fits accepted (rms <= 5 mm), camera used up to 1.1 m |
 | SLAM mostly dead reckoning | the ICP accepted 12-48 % of the moving scans (table 2) | Scan-to-map matching (`core/scan_map.py`) |
 | People stayed in the map | a lidar ray stopped at an occupied cell and never cleared it | Lidar update in `core/grid.py` (hits win, passing rays clear) |
@@ -86,3 +87,69 @@ A separate series of 40 runs (`doors`, `halfdoor`, 20 seeds each) had one run wi
 - Obstacles lower than about 5 cm (chair runners, cables) are seen by neither sensor; `BumpSensor` notices the contact.
 - Glass, table tops at body height and black shiny legs are not in the simulator.
 - At 0.15 m/s about 40 m can be driven in 300 s: a floor like the lab's (about 99 m2) cannot be covered completely.
+
+## 5. Robot runs of commit 8c1c19d (21 Dec 2026, lab, 0.15 m/s, 300 s)
+
+| Run | Driven m | Free floor on map m2 | Driven-over floor m2 | Covered m2 | Longest stall s | Bumps noticed | Own distance to start m | Measured by the owner |
+|---|---|---|---|---|---|---|---|---|
+| limo_20261221_143620 | 28.96 | 92.2 | 19.5 | 26.4 | 9.8 | 0 | 0.13 | no collision |
+| limo_20261221_144912 | 29.39 | 89.4 | 18.8 | 26.3 | 10.7 | 0 | 0.14 | 13 cm (tape) |
+| limo_20261221_150122 | 31.66 | 99.4 | 15.2 | 20.4 | 12.3 | 0 | 0.12 | stepped in front of it several times |
+
+The scan matcher used 100 % of the scans. The freeze of run 111233 did not come back. **No room was entered**, and the
+robot drove brake - turn - drive (7-8.4 forward starts per minute).
+
+## 6. Why the rooms were not entered, and the corrections
+
+| Cause | Evidence | Correction |
+|---|---|---|
+| Lidar and camera were taken as sitting at the centre, looking straight ahead | `evaluation/limo_mount.py` on 6 recordings: lidar +0.12 m ahead, -10.3 to -10.6 deg; camera +0.14 m, +3.0 deg. Camera walls lay 16 cm from the lidar walls, 2.4 cm with the measured mounting | `LIDAR_MOUNT` in `core/limo.py`, `camera_*` in `config/scenes/limo.json` |
+| The rule "floor hidden behind a low obstacle is unknown" was applied to door posts | Run 150122: 15.4 of 104.3 m2 reachable, 82.9 m2 without the rule | Only for things the lidar does not see and at least 3 cells big |
+| Floor counted as covered when seen from the door | Covered floor ends at all three doors (`limo_test3_map_2026-12-21.png`) | Rooms first: each is entered to its middle (`CoverageAgent._next_room`) |
+| Map window ended at 8 m, the hall is longer | Floor up to -9.5 to -10.8 m in the recordings | `map_half_m` 15 |
+| Stray depth pixels at door posts | Simulated copy of the lab: room A missed in 7 of 10 runs | Flying pixels dropped, 3 points per cell needed, doors looked at once more before giving up |
+| Stop - turn - drive | Motors answer in 0.08-0.09 s, so no delay in the commands | Curves up to 57 deg heading error and curved manoeuvres |
+| Accepted 0.15 m as "back at the start" | 13 cm by tape | 0.05 m |
+| Long trips for small patches | "0.3 m2 of new floor on a 7.5 m way" in the rehearsal | At least 0.2 m2 per metre driven |
+
+Map of run 150122, replayed with the corrected mounting: `limo_test3_map_2026-12-21.png`.
+
+## 7. Simulation of the corrected version (hard mode, 300 s). **Not robot results; robot runs pending**
+
+`lab` is now rebuilt from run 150122 with the measured mounting; its rooms are the three real ones. The hard mode adds
+1 cm / 1 deg mounting error. Not comparable row by row with section 3, which had the sensors at the centre.
+
+**0.25 m/s**
+
+| Scenario | Runs | Runs with a touch | Every room entered | Covered floor % (mean) | Within 0.10 m of start | Longest stall s (worst) | Forward starts/min | SLAM error at end m (worst) | End s (mean) |
+|---|---|---|---|---|---|---|---|---|---|
+| doors | 5 | 0 | 5/5 | 88 | 5/5 | 18 | 3.6 | 0.05 | 253 |
+| halfdoor | 5 | 0 | 5/5 | 91 | 5/5 | 17 | 3.9 | 0.05 | 261 |
+| lab | 5 | 0 | 5/5 | 55 | 5/5 | 8 | 2.0 | 0.03 | 283 |
+| labchairs | 5 | 0 | 5/5 | 56 | 5/5 | 8 | 1.8 | 0.04 | 286 |
+| legs | 5 | 0 | 5/5 | 92 | 5/5 | 16 | 4.4 | 0.03 | 164 |
+| people | 10 | 2 | 10/10 | 83 | 10/10 | 17 | 8.0 | 0.05 | 278 |
+| side_doors | 5 | 0 | 5/5 | 82 | 5/5 | 9 | 2.6 | 0.05 | 283 |
+| trap | 5 | 0 | 5/5 | 93 | 4/5 | 15 | 5.2 | 0.06 | 128 |
+
+**0.15 m/s**
+
+| Scenario | Runs | Runs with a touch | Every room entered | Covered floor % (mean) | Within 0.10 m of start | Longest stall s (worst) | Forward starts/min | SLAM error at end m (worst) | End s (mean) |
+|---|---|---|---|---|---|---|---|---|---|
+| doors | 5 | 0 | 5/5 | 71 | 5/5 | 9 | 2.5 | 0.04 | 279 |
+| halfdoor | 5 | 0 | 5/5 | 76 | 5/5 | 10 | 2.5 | 0.05 | 281 |
+| lab | 5 | 0 | 5/5 | 30 | 5/5 | 9 | 1.3 | 0.02 | 279 |
+| labchairs | 5 | 0 | 5/5 | 30 | 5/5 | 9 | 1.2 | 0.03 | 280 |
+| legs | 5 | 0 | 5/5 | 89 | 5/5 | 10 | 3.0 | 0.02 | 205 |
+| people | 10 | 2 | 10/10 | 65 | 10/10 | 17 | 7.1 | 0.05 | 286 |
+| side_doors | 5 | 0 | 5/5 | 67 | 5/5 | 9 | 1.8 | 0.03 | 282 |
+| trap | 5 | 0 | 5/5 | 91 | 2/5 | 15 | 4.6 | 0.05 | 181 |
+
+The two people never give way. Besides the touches in the table (robot drives into a person) they walked into the robot
+11-21 times per run. A simulator fault was corrected for these runs: wheels stood still while a person gave way,
+which had looked like a position error of 0.35 m.
+
+ROS 2 Foxy / Python 3.8 rehearsal (`scripts/limo_mock_par.sh 300`, one run each): open, doors, trapin 0 collisions, back at
+the start after 191, 270 and 194 s; clutter 9 contacts, all on the line of the walking person, who is modelled there as a
+moving wall (2 contacts in the run before it, with almost the same code); back at the start. No agent errors, loop p95
+36-42 ms with four programs on one PC.

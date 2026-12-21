@@ -35,6 +35,7 @@ class LocomotionAgent(BaseAgent):
         super().__init__("LocomotionAgent", bus, update_rate_hz)
         self.robot = robot_driver
         self.wp_radius = wp_radius
+        self.final_radius = wp_radius    # for the last waypoint of a path (LIMO: smaller, to stop on the start mark)
         self.waypoints: List[Tuple[float, float]] = []
         self.wp_idx: int = 0
         self.latest_pose: Optional[PoseMsg] = None
@@ -60,6 +61,7 @@ class LocomotionAgent(BaseAgent):
         # LIMO (ros2_main.py): False = its own safety check and manoeuvre planner handle obstacles, so no swerving, no
         # stall watchdog and no turn-away here.
         self.reactive: bool = True
+        self.arc_rad: Optional[float] = None        # up to this heading error drive a curve instead of stopping to turn
         self.turn_exit_rad: Optional[float] = None  # once turning on the spot, go on until the error is below this
         self.last_load = float("nan")  # latest hip load / command, recorded for offline contact studies
 
@@ -274,7 +276,7 @@ class LocomotionAgent(BaseAgent):
             target_wx, target_wy = self.waypoints[self.wp_idx]
             dist_to_wp = math.hypot(target_wx - rx, target_wy - ry)
 
-            if dist_to_wp < self.wp_radius:
+            if dist_to_wp < (self.wp_radius if self.wp_idx < len(self.waypoints) - 1 else self.final_radius):
                 self.wp_idx += 1
                 if self.wp_idx >= len(self.waypoints):
                     self.speed = 0.0
@@ -325,6 +327,9 @@ class LocomotionAgent(BaseAgent):
                     if (current_time - getattr(self, 'last_avoid_log_time', 0.0)) > 2.5:
                         self.last_avoid_log_time = current_time
                         print(f"  [LOCOMOTION] Proximity safety envelope: Repelling from obstacle cluster (steer bias: {avoidance_yaw:+.2f} rad)")
+                elif self.arc_rad is not None and abs_err <= (self.arc_rad if self.state_str != "TURN" else 0.6 * self.arc_rad):
+                    self.speed = WALK_CMD * max(0.35, 1.0 - abs_err / (1.2 * self.arc_rad))
+                    self.state_str = "WALK"
                 elif abs_err > TURN_IN_PLACE_RAD or (self.turn_exit_rad is not None and self.state_str == "TURN"
                                                      and abs_err > self.turn_exit_rad):
                     # Turn in place, then walk straight: rotating while translating destabilises scan matching

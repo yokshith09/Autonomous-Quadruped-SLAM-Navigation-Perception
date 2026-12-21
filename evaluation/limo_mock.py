@@ -7,10 +7,15 @@ two-room floor plan, and moves it from /cmd_vel. Not a physics simulator: no whe
     python3 ros2_main.py --max-time 240                              # terminal 2
 """
 import argparse
+import sys
 import math
+import os
 import time
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core.limo import LIDAR_MOUNT  # noqa: E402
 
 # Floor plan (m): 7 x 4 outer walls, an inner wall at x = 3.5 with a 0.9 m doorway, and a 0.5 m box.
 WALLS = [((0, 0), (7, 0)), ((7, 0), (7, 4)), ((7, 4), (0, 4)), ((0, 4), (0, 0)),
@@ -20,9 +25,9 @@ WALLS = [((0, 0), (7, 0)), ((7, 0), (7, 4)), ((7, 4), (0, 4)), ((0, 4), (0, 0)),
 LOW = [((2.2, 1.6), (2.6, 1.6)), ((2.6, 1.6), (2.6, 2.0)), ((2.6, 2.0), (2.2, 2.0)), ((2.2, 2.0), (2.2, 1.6))]
 LOW_TOP = 0.18
 WALL_TOP = 1.0
-# Depth camera (stands in for the Orbbec Dabai): 160 x 100, ~67 deg wide, 0.10 m ahead of the centre, 0.15 m high,
+# Depth camera (stands in for the Orbbec Dabai): 160 x 100, ~67 deg wide,
 # tilted 10 deg down. ros2_main.py does not get these numbers; it fits the floor plane itself.
-CAM_W, CAM_H, CAM_F, CAM_X, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.10, 0.19, math.radians(2.0)   # like the real LIMO (fits 0.18-0.19 m, -2..+2 deg)
+CAM_W, CAM_H, CAM_F, CAM_Z, CAM_PITCH = 160, 100, 120.0, 0.19, math.radians(2.0)   # like the real LIMO (fits 0.18-0.19 m, -2..+2 deg)
 START = (1.0, 1.0, 0.3)
 LEG = 0.04   # chair and table legs, and a person's legs: 4 cm posts, full height
 
@@ -104,7 +109,7 @@ def depth_image(x, y, yaw, segs_tall, segs_low):
     zc = np.array([ct * c, ct * s, -st])          # optical axis
     yc = np.array([-st * c, -st * s, -ct])        # image down
     xc = np.array([s, -c, 0.0])                   # image right
-    o = np.array([x + CAM_X * c, y + CAM_X * s, CAM_Z])
+    o = np.array([x, y, CAM_Z])
     v, u = np.mgrid[0:CAM_H, 0:CAM_W]
     d = (((u - CAM_W / 2) / CAM_F)[..., None] * xc + ((v - CAM_H / 2) / CAM_F)[..., None] * yc + zc).reshape(-1, 3)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -121,6 +126,15 @@ def depth_image(x, y, yaw, segs_tall, segs_low):
                 t = np.where(ok & (tt < t), tt, t)
     mm = np.where(np.isfinite(t) & (t < 6.0), t * 1000.0, 0.0)   # depth along the optical axis = t (unit z)
     return mm.reshape(CAM_H, CAM_W).astype(np.uint16)
+
+
+CAMERA_MOUNT = (0.14, -0.03, math.radians(3.0))      # as measured on the robot (evaluation/limo_mount.py)
+
+
+def mounted(x, y, yaw, mount):
+    """World pose of a sensor that sits at mount (x, y, yaw) on the robot."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return x + c * mount[0] - s * mount[1], y + s * mount[0] + c * mount[1], yaw + mount[2]
 
 
 def quat(yaw):
@@ -245,7 +259,7 @@ def main():
 
             self.n += 1
             if self.n % 2 == 0:
-                r = raycast(self.x, self.y, self.yaw, tall) + rng.normal(0, 0.01, N_BEAMS)
+                r = raycast(*mounted(self.x, self.y, self.yaw, LIDAR_MOUNT), tall) + rng.normal(0, 0.01, N_BEAMS)
                 s = LaserScan()
                 s.header.stamp, s.header.frame_id = stamp, "laser_frame"
                 s.angle_min, s.angle_max = -FOV / 2, FOV / 2
@@ -254,7 +268,7 @@ def main():
                 s.ranges = [float(v) if v < RANGE_MAX else float("inf") for v in r]
                 self.p_scan.publish(s)
             if self.n % 4 == 0 and not args.no_camera:   # 5 Hz depth
-                dm = depth_image(self.x, self.y, self.yaw, [tuple(map(tuple, q)) for q in tall], low)
+                dm = depth_image(*mounted(self.x, self.y, self.yaw, CAMERA_MOUNT), [tuple(map(tuple, q)) for q in tall], low)
                 im = Image()
                 im.header.stamp, im.header.frame_id = stamp, "camera_depth_optical_frame"
                 im.height, im.width, im.encoding, im.step = CAM_H, CAM_W, "16UC1", CAM_W * 2

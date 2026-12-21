@@ -137,6 +137,7 @@ class BayesianOccupancyGrid:
         self.y_min = y_min
         self.y_max = y_max
         self.res = resolution
+        self.ray_origin = None   # callable -> (x, y) the lidar rays start from; None: the robot position
         self.lidar = False   # True (ros2_main.py): scans are complete 2D lidar scans, see _raycast_lidar
         self.width = int((x_max - x_min) / resolution) + 1
         self.height = int((y_max - y_min) / resolution) + 1
@@ -204,9 +205,12 @@ class BayesianOccupancyGrid:
 
         pts = points_world[::sample_rate]
         if self.lidar:
+            if self.ray_origin is not None:
+                rx, ry = self.ray_origin()
+                rgx, rgy = self.world_to_grid(rx, ry)
             return cells_updated + _raycast_lidar(
                 L, np.ascontiguousarray(pts[:, :2], dtype=np.float64), float(rx), float(ry), rgx, rgy, x_min, y_min, res,
-                l_free, l_occ, l_min, l_max, thresh_occ, 0.12)
+                l_free, l_occ, l_min, l_max, thresh_occ, 0.04)
         if _raycast_kernel is not None and L.dtype == np.float32 and getattr(pts, "dtype", None) == np.float64:
             f32 = np.float32
             return cells_updated + _raycast_kernel(L, np.ascontiguousarray(pts), float(rx), float(ry), rgx, rgy,
