@@ -4,12 +4,12 @@ Sensors come from the robot's own drivers (`ros2 launch limo_bringup limo_start.
 220 deg field of view measured on the robot), /odom (wheel odometry), /imu (HI226). Motion goes out on /cmd_vel. Nothing here reads a simulator.
 The maths is plain Python/NumPy so it can be tested without ROS; rclpy is imported only in make_io().
 """
-from collections import deque
 import math
 import time
 
 import numpy as np
 
+from core.local_motion import safe_cmd, MARGIN
 from core.robot import norm_angle
 
 V_PER_CMD = 0.25   # m/s per unit locomotion command (WALK_CMD 0.75 -> 0.19 m/s, AVOID 0.70 -> 0.175 m/s)
@@ -19,64 +19,6 @@ TURN_GAIN = 1.5    # rad/s per rad of heading error
 HEADING_DEADBAND = 0.03
 LIDAR_Z = 0.10     # height given to lidar points: inside both perception bands (0.04-0.20 map, 0.04-0.60 scan)
 SELF_MASK_M = 0.10 # lidar returns closer than this are the robot itself (ros2_main --self-mask-m; check with --check)
-HALF_LENGTH, HALF_WIDTH = 0.161, 0.110   # LIMO Pro body 322 x 220 mm, centred on base_link
-STOP_AHEAD_M = 0.12  # forward motion is refused while anything is this close in front of the bumper
-STOP_SIDE_M = 0.04   # ... within the body width plus this on each side
-SWEEP_R = 0.21       # corners sweep a 0.195 m circle when the robot turns on the spot (+ 1.5 cm)
-EDGE_V = 0.06        # m/s used to move clear of something inside the sweep circle before turning
-EDGE_S = 2.0         # keep one edging direction this long (no back-and-forth along a wall)
-EDGE_SIDE_M = 0.01   # driving straight only needs the body width; used only for slow pinned escape (normal keeps STOP_SIDE_M)
-REVERSE_V = 0.05     # m/s used to back up along the driven path when pinned (run limo_20261217_131439)
-REVERSE_MAX_M = 0.30 # maximum reverse distance per escape before stopping
-REVERSE_TOTAL_MAX_M = 1.0  # total reverse cap within REVERSE_WINDOW_S so the robot cannot shuffle back and forth
-REVERSE_WINDOW_S = 60.0
-
-
-TURN_AWAY_W = 0.6    # rad/s used when the bumper stops forward motion and nothing asks for a turn
-TURN_AWAY_S = 1.5    # held (while still blocked) up to this long, so the heading controller does not undo it
-
-
-def turn_clear(points, w, look_deg=30.0):
-    """True when turning on the spot at sign(w) for the next look_deg keeps every point outside the body (+1 cm).
-    Robot run limo_20261216 (d52fddc): an obstacle 0.17 m front-left blocked every turn, although turning right moves
-    the body away from it, and the robot stood 90 s."""
-    if points is None or len(points) == 0:
-        return True
-    hl, hw = HALF_LENGTH + 0.01, HALF_WIDTH + 0.01
-    now_in = (np.abs(points[:, 0]) < hl) & (np.abs(points[:, 1]) < hw)
-    p = points[~now_in & (np.hypot(points[:, 0], points[:, 1]) < SWEEP_R)]   # under the robot: self-hit or old mark
-    if len(p) == 0:
-        return True
-    for a in np.radians(np.arange(5.0, look_deg + 0.1, 5.0)) * np.sign(w):
-        c, s_ = math.cos(a), math.sin(a)   # point in the body frame after the body turned by a
-        x, y = p[:, 0] * c + p[:, 1] * s_, -p[:, 0] * s_ + p[:, 1] * c
-        if np.any((np.abs(x) < hl) & (np.abs(y) < hw)):
-            return False
-    return True
-
-
-def sweep_escape(points, rear_points):
-    """Turning on the spot with something inside SWEEP_R clips it with a corner (mock 16 Dec: 35 touches on a chair leg
-    behind the robot, which the 220 deg lidar cannot see; the map still has it). Returns None when the turn is safe,
-    else the forward speed that moves away: forward when the way ahead is clear, else 0.0 (never backwards)."""
-    if points is None or len(points) == 0:
-        return None
-    body = (np.abs(points[:, 0]) < HALF_LENGTH + 0.01) & (np.abs(points[:, 1]) < HALF_WIDTH + 0.01)
-    points = points[~body]   # inside the body: the robot seeing itself (or a map mark it already drove over)
-    d = np.hypot(points[:, 0], points[:, 1])
-    inside = d < SWEEP_R
-    if not np.any(inside):
-        return None
-    nearest = points[inside][np.argmin(d[inside])]
-    if nearest[0] < 0.0 and clear_straight_ahead(points):
-        return EDGE_V
-    # No reversing: the lidar is blind behind the robot (mock 16 Dec: both remaining touches were while reversing into
-    # a person walking behind it). If forward is blocked too, stand still and let the recovery ladder act.
-    if clear_straight_ahead(points):
-        return EDGE_V
-    return 0.0
-
-
 def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max, yaw_offset=0.0, mask_r=None):
     """LaserScan ranges -> (N, 2) points in the base frame (x forward, y left). Drops inf/nan, out-of-range and
     self-hits. yaw_offset: lidar mounting rotation about z (0 for the LIMO launch file's base_link -> laser_frame)."""
@@ -103,56 +45,6 @@ def odom_delta(prev, cur):
     return c * dx + s * dy, -s * dx + c * dy
 
 
-def blocked_ahead(points):
-    """True when a scan point lies in the box in front of the bumper (the robot would hit it driving forward)."""
-    if points is None or len(points) == 0:
-        return False
-    x, y = points[:, 0], points[:, 1]
-    return bool(np.any((x > 0.0) & (x < HALF_LENGTH + STOP_AHEAD_M) & (np.abs(y) < HALF_WIDTH + STOP_SIDE_M)))
-
-
-def clear_straight_ahead(points, side=EDGE_SIDE_M):
-    """True when the body-width strip ahead is clear; ignores self-hits inside the body so slow edging passes a side wall."""
-    if points is None or len(points) == 0:
-        return True
-    x, y = points[:, 0], points[:, 1]
-    body = (np.abs(x) < HALF_LENGTH + 0.01) & (np.abs(y) < HALF_WIDTH + 0.01)
-    ahead = (x > 0.0) & (x < HALF_LENGTH + STOP_AHEAD_M) & (np.abs(y) < HALF_WIDTH + side)
-    return not bool(np.any(~body & ahead))
-
-
-def free_distances(points, bearings_deg, half_width=HALF_WIDTH + 0.05, max_d=2.0):
-    """Free distance (m) along each bearing from the front bumper, capped at max_d."""
-    bearings = np.asarray(bearings_deg, dtype=float)
-    out = np.full(len(bearings), max_d, dtype=float)
-    if points is None or len(points) == 0 or len(bearings) == 0:
-        return out
-    pts = np.asarray(points, dtype=float)
-    px, py = pts[:, 0], pts[:, 1]
-    for i, b in enumerate(bearings):
-        r = math.radians(float(b))
-        c, s = math.cos(r), math.sin(r)
-        x = px * c + py * s
-        y = -px * s + py * c
-        ahead = x[(x > 0.0) & (np.abs(y) < half_width)]
-        if len(ahead):
-            out[i] = min(max_d, max(0.0, float(np.min(ahead)) - HALF_LENGTH))
-    return out
-
-
-def pick_escape_bearing(points, goal_bearing_deg, min_free=0.8):
-    """Pick the free bearing in the lidar's 220 deg view closest to goal_bearing_deg, or (None, best_free)."""
-    bearings = np.arange(-110.0, 110.1, 15.0)
-    frees = free_distances(points, bearings)
-    ok = np.flatnonzero(frees >= min_free)
-    if len(ok) == 0:
-        return None, float(np.max(frees))
-    # Tie-break equal angular distance to goal_bearing_deg toward whichever direction has more room.
-    best = min(ok, key=lambda i: (round(abs((bearings[i] - goal_bearing_deg + 180.0) % 360.0 - 180.0), 6),
-                                  -frees[i]))
-    return float(bearings[best]), float(frees[best])
-
-
 def turn_rate(current_heading, desired_heading):
     err = norm_angle(desired_heading - current_heading)
     if abs(err) < HEADING_DEADBAND:
@@ -172,20 +64,13 @@ class LimoRobot:
         self._steered = False
         self._prev_odom = None
         self._pts, self._pts_seq = None, -1
-        self.safety_stops = 0   # control steps on which forward motion was refused (obstacle at the bumper)
-        self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles, also checked by the bumper stop
-        self.map_points = None     # callable -> (N, 2) robot-frame occupied map cells near the robot, all round
-        self.turn_blocks = 0       # control steps where a turn on the spot was replaced by edging clear
-        self.rear_clear = None     # callable -> bool: driven strip behind the robot is clear of obstacles
-        self.reverse_steps = 0     # control steps where the robot backed up along its driven path while pinned
-        self._reverse_m = 0.0      # distance reversed in the current escape (capped at REVERSE_MAX_M)
-        self._fwd_since_rev = 0.0
-        self._turn_since_rev = 0.0
-        self._prev_rev_odom = getattr(io, "odom_pose", None)
-        self._reverse_hist = deque()   # (monotonic time, metres) reversed within REVERSE_WINDOW_S
+        self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles
+        self.map_points = None     # callable -> (N, 2) robot-frame map obstacles where the lidar is blind (behind)
+        self.safety_stops = 0      # control steps on which forward motion was refused
+        self.v_sent = self.w_sent = 0.0
+        self.refused = False       # the last command asked for motion and none of it was allowed
+        self.blocked_s = 0.0       # how long commands have been refused without a break
         self._last_send_t = None
-        self._edge = (0.0, -1.0)   # (speed, until monotonic time)
-        self._turn_away = (0.0, -1.0)   # (w, until monotonic time)
 
     def scan_points(self):
         s = getattr(self.io, "scan", None)
@@ -205,111 +90,39 @@ class LimoRobot:
         self._steered = True
         return err
 
-    def _send(self, v):
-        v_req = v
+    def near_points(self):
+        """Everything the body could hit now: this scan, camera marks, and map marks behind the robot."""
+        pts = [self.scan_points()] + [f() for f in (self.extra_points, self.map_points) if f is not None]
+        pts = [q for q in pts if q is not None and len(q)]
+        return np.vstack(pts) if pts else np.zeros((0, 2))
+
+    def _send(self, v, margin=MARGIN):
+        """The only way to /cmd_vel: the safety check may slow or refuse the command, never replace it."""
         w = self._w if self._steered else 0.0
         self._steered = False
-        w_req = w
         now = time.monotonic()
         dt = 0.05 if self._last_send_t is None else min(0.2, max(0.0, now - self._last_send_t))
         self._last_send_t = now
-        scan = self.scan_points()
-        extra = self.extra_points() if self.extra_points is not None else None
-        blocked = blocked_ahead(scan) or blocked_ahead(extra)
-        edging = False
-        if now < self._turn_away[1] and blocked:     # keep turning away until the way ahead is clear
-            v, w = 0.0, self._turn_away[0]
-        elif v > 0.0 and blocked:
-            v = 0.0   # hard stop
+        v = max(-MAX_V, min(MAX_V, v))
+        moving = abs(v) > 1e-3 or abs(w) > 1e-3
+        v_ok, w_ok = safe_cmd(self.near_points(), v, w, margin) if moving else (0.0, 0.0)
+        if v > 0.0 and v_ok == 0.0:
             self.safety_stops += 1
-            if abs(w) < 0.05:
-                # Nothing asks for a turn (the avoid steer bias is too small to clear it): turn away from what blocks,
-                # held for TURN_AWAY_S. Robot run 16 Dec: 800 bumper stops at v 0, w 0 in front of one obstacle.
-                blk = np.vstack([q for q in (scan, extra) if q is not None and len(q)])
-                ahead = blk[(blk[:, 0] > 0.0) & (blk[:, 0] < HALF_LENGTH + STOP_AHEAD_M)
-                            & (np.abs(blk[:, 1]) < HALF_WIDTH + STOP_SIDE_M)]
-                w = -TURN_AWAY_W if float(np.mean(ahead[:, 1])) >= 0.0 else TURN_AWAY_W
-                self._turn_away = (w, now + TURN_AWAY_S)
-        if abs(w) > 0.05 and abs(v) < 0.02:   # turn on the spot: check where the corners will go
-            near = [q for q in (scan, extra, self.map_points() if self.map_points else None)
-                    if q is not None and len(q)]
-            pts = np.vstack(near) if near else None
-            if not turn_clear(pts, w):
-                if turn_clear(pts, -w):
-                    w = -w                                   # the other way is free: turn that way
-                    if now < self._turn_away[1]:
-                        self._turn_away = (w, self._turn_away[1])
-                else:                                        # both ways clip something: edge clear first
-                    esc = self._edge[0] if now < self._edge[1] else sweep_escape(
-                        pts, self.map_points() if self.map_points else None)
-                    esc = 0.0 if esc is None else esc
-                    if now >= self._edge[1]:
-                        self._edge = (esc, now + EDGE_S)
-                    if esc > 0.0 and pts is not None and not clear_straight_ahead(pts):
-                        esc = 0.0
-                    # Run limo_20261217_131439: when both turns clip and forward is blocked, back up along driven
-                    # floor instead of sitting pinned at v=0, w=0. Never reverse if rear_clear is None or False.
-                    while self._reverse_hist and now - self._reverse_hist[0][0] >= REVERSE_WINDOW_S:
-                        self._reverse_hist.popleft()
-                    rev_total = sum(m for _, m in self._reverse_hist)
-                    if (esc == 0.0 and self.rear_clear is not None
-                            and self._reverse_m < REVERSE_MAX_M - 1e-6
-                            and rev_total < REVERSE_TOTAL_MAX_M - 1e-6):
-                        try:
-                            rear_ok = bool(self.rear_clear())
-                        except Exception:
-                            rear_ok = False
-                    else:
-                        rear_ok = False
-                    if rear_ok:
-                        step_m = REVERSE_V * dt
-                        v, w = -REVERSE_V, 0.0
-                        self.reverse_steps += 1
-                        self._reverse_m += step_m
-                        self._reverse_hist.append((now, step_m))
-                        # Any reverse invalidates earlier forward/turn progress toward resetting the escape budget.
-                        self._fwd_since_rev = 0.0
-                        self._turn_since_rev = 0.0
-                    else:
-                        v, w = esc, 0.0
-                        edging = True
-                self.turn_blocks += 1
-        v_sent = max(-MAX_V, min(MAX_V, v))
-        odom = getattr(self.io, "odom_pose", None)
-        if odom is not None:
-            step_fwd = 0.0 if self._prev_rev_odom is None else max(0.0, odom_delta(self._prev_rev_odom, odom)[0])
-            self._prev_rev_odom = odom
-        else:
-            self._prev_rev_odom = None
-            step_fwd = v_sent * dt
-        # Count only accepted agent forward commands so edging escapes and bumper stops cannot re-arm reversing.
-        if v_req > 0.0 and v_sent > 0.0 and not edging and not blocked:
-            self._fwd_since_rev += step_fwd
-        if abs(w) > 0.05:
-            if abs(w_req) > 0.05 and w == w_req:
-                # Net turn in one direction only: a sign flip cancels prior progress so left/right oscillation cannot re-arm.
-                if self._turn_since_rev * w < 0.0:
-                    self._turn_since_rev = 0.0
-                self._turn_since_rev += w * dt
-            elif self._turn_since_rev * w < 0.0:
-                self._turn_since_rev = 0.0
-        # Reset the escape reverse budget only after real travel/turn away so creeping forward cannot re-arm reversing.
-        if (self._fwd_since_rev >= REVERSE_MAX_M - 1e-6
-                or abs(self._turn_since_rev) >= math.radians(45.0) - 1e-6):
-            self._reverse_m = 0.0
-            self._fwd_since_rev = 0.0
-            self._turn_since_rev = 0.0
-        self.io.cmd_vel(v_sent, w)
+        # A small steering correction that is still allowed is no progress when the robot was asked to drive.
+        self.refused = moving and v_ok == 0.0 and (abs(w_ok) < 1e-3 or (abs(v) > 1e-3 and abs(w_ok) < 0.15))
+        self.blocked_s = self.blocked_s + dt if self.refused else 0.0
+        self.v_sent, self.w_sent = v_ok, w_ok
+        self.io.cmd_vel(v_ok, w_ok)
+
+    def drive(self, v, w, margin):
+        """One command of a manoeuvre, through the same safety check with a smaller margin."""
+        self._w, self._steered = w, True
+        self._send(v, margin)
 
     def turn_in_place(self, w):
-        """Turn at w on the spot through the same safety checks as the agents' commands (recovery spin)."""
+        """Turn at w on the spot (recovery spin)."""
         self._w, self._steered = w, True
         self._send(0.0)
-
-    def drive_straight(self, v):
-        """Drive straight at v through the bumper safety checks (LOOK_AND_GO escape)."""
-        self._w, self._steered = 0.0, True
-        self._send(v)
 
     def apply_gait(self, t, speed):
         self._send(V_PER_CMD * speed)

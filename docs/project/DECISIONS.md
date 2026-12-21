@@ -62,6 +62,7 @@ connect over a network, so running the program on another machine than the simul
 the bus, is possible but not implemented. Not decided yet (T28).
 
 | D35 | **Port the system to the AgileX LIMO Pro (ROS 2 Foxy) on a separate branch limo-ros2** (owner, 2026-12-11). Use `rclpy` on Python 3.8; keep the agents and algorithms, replace only the simulator interface | Old work stays on `improve/exploration` and `main`. Plan and verified facts: `LIMO_ROS2_PORT.md` | L1-L11 |
+| D36 | **LIMO: scan-to-map matching, one manoeuvre planner with the exact body shape, coverage exploration** (2026-12-21) instead of ICP, a chain of escape rules and frontier exploration | Real recordings: ICP used 12-48 % of scans, the escape rules undid each other (run `limo_20261221_111233`), a 12 m lidar "explores" a hall from its doorway. The simulator system keeps ICP and frontiers | `docs/results/limo_rebuild_2026-12-21.md` |
 
 ## C. Rejected or reverted (do not re-propose without new evidence)
 

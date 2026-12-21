@@ -17,11 +17,12 @@ import numpy as np
 
 class DepthObstacles:
     def __init__(self, cam_x=0.10, cam_y=0.0, height_m=0.15, pitch_deg=0.0, min_h=0.04, max_h=0.40,
-                 min_range=0.25, max_range=2.5, stride=6):
+                 min_range=0.25, max_range=2.5, stride=6, slope_slack=0.0):
         self.cam_x, self.cam_y = cam_x, cam_y   # camera position on the robot (m, robot frame); profile values
         self.min_h, self.max_h = min_h, max_h   # obstacle band above the floor (robot is about 0.25 m tall)
         self.min_range, self.max_range = min_range, max_range
         self.stride = stride                    # use every stride-th pixel (640x400 -> ~7000 points)
+        self.slope_slack = slope_slack
         self.K = None                           # fx, fy, cx, cy from camera_info
         self.calibrated = False
         self.mount_h, self.mount_pitch = float(height_m), float(pitch_deg)   # how the camera is bolted on (profile)
@@ -66,14 +67,14 @@ class DepthObstacles:
     def heights(self, p):
         return p @ self.n + self.d
 
-    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.06, max_pitch_err=5.0,
-                  max_rms=0.011):
+    def fit_floor(self, depth_m, band=0.12, max_tilt_change_deg=20.0, max_height_err=0.03, max_pitch_err=5.0,
+                  max_rms=0.005):
         """Fit the floor plane near the current estimate. Returns a dict (height, pitch, inliers, rms) or None.
-        The camera is bolted on, so a fit more than max_height_err / max_pitch_err from the profile's mounting, or
-        with residual RMS > max_rms, is rejected (kept in self.rejected) and the previous plane stays. Robot run
-        limo_20261216_170020: a fit of 0.288 m / +9.4 deg (8 other runs: 0.177-0.193 m, -1.7..+2.1 deg) turned floor
-        into obstacles all round the robot, which then turned left and right on the spot for 80 s; runs on 18 Dec
-        measured 0.201-0.236 m, +0.8..+4.1 deg, rms 9.1-10.0 mm on glossy tiles (rejected at 4 cm / 6 mm)."""
+        The camera is bolted on, so a fit more than max_height_err / max_pitch_err from the profile's mounting, or with
+        residual RMS > max_rms, is rejected (kept in self.rejected) and the mounting values stay. 23 robot runs, 16-21
+        Dec 2026: every fit with rms <= 4 mm gave 0.176-0.183 m and -1.4..-2.1 deg; fits with rms 9-11 mm drifted up to
+        0.246 m / +4.7 deg (glossy tiles against the window: floor beyond 0.7 m is measured too high). The colour photos
+        show that the camera itself never moved."""
         if self.K is None:
             return None
         saved = (self.n.copy(), self.d)
@@ -113,7 +114,8 @@ class DepthObstacles:
         p = self.cloud(depth_m)
         h = self.heights(p)
         xy = np.column_stack([p @ self.fwd + self.cam_x, p @ self.left + self.cam_y])
-        return xy[(h >= self.min_h) & (h <= self.max_h)], xy[np.abs(h) < 0.02]
+        slack = self.slope_slack * p[:, 2]   # 1 deg of tilt error is 1.7 cm per metre: be less sure further away
+        return xy[(h >= self.min_h + slack) & (h <= self.max_h)], xy[np.abs(h) < 0.02 + slack]
 
 
 def depth_to_metres(msg_data, height, width, step, encoding):

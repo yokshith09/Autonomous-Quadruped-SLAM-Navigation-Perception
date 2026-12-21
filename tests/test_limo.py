@@ -97,8 +97,8 @@ def test_lidar_agent_publishes_one_scan_msg_per_new_scan():
 def test_forward_motion_refused_with_an_obstacle_at_the_bumper():
     io = FakeIO()
     r = limo.LimoRobot(io)
-    io.scan = SimpleNamespace(ranges=[0.25, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
-                              range_min=0.05, range_max=10.0)   # 0.25 m straight ahead
+    io.scan = SimpleNamespace(ranges=[0.20, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
+                              range_min=0.05, range_max=10.0)   # 4 cm from the bumper
     io.scan_seq = 1
     r.apply_gait(0.0, 0.75)
     io.scan = SimpleNamespace(ranges=[3.0, 0.25, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
@@ -106,6 +106,11 @@ def test_forward_motion_refused_with_an_obstacle_at_the_bumper():
     io.scan_seq = 2
     r.apply_gait(0.0, 0.75)
     assert io.sent[0][0] == 0.0 and io.sent[1][0] > 0.0 and r.safety_stops == 1
+    io.scan = SimpleNamespace(ranges=[0.25, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
+                              range_min=0.05, range_max=10.0)   # 9 cm from the bumper: slower, not stopped
+    io.scan_seq = 3
+    r.apply_gait(0.0, 0.75)
+    assert 0.0 < io.sent[2][0] < io.sent[1][0]
 
 
 def test_camera_image_decoding_for_the_live_view():
@@ -145,7 +150,7 @@ def test_depth_camera_finds_floor_and_a_low_box_the_lidar_misses():
     depth, k = _synthetic_depth()
     cam = DepthObstacles(cam_x=0.1, height_m=0.18, pitch_deg=7.0, stride=2)   # starting guess off by 3 cm / 3 deg
     cam.set_intrinsics(k)
-    fit = cam.fit_floor(depth)
+    fit = cam.fit_floor(depth, max_height_err=0.04, max_pitch_err=5.0)
     assert fit is not None and abs(fit["height_m"] - 0.15) < 0.01 and abs(fit["pitch_deg"] - 10.0) < 1.0
     obs, floor = cam.split(depth)
     assert len(obs) > 50 and len(floor) > 500
@@ -186,47 +191,6 @@ def test_recovery_ladder_climbs_only_without_progress():
     assert r.step(t2 + 3 * STALL_S + 1.1, 1.0, 0) == "clear"
     q = Recovery()
     assert q.step(0, 0, 0, active=False) is None and q.step(100, 0, 0, active=False) is None   # paused: never fires
-
-
-def test_sweep_escape_moves_away_before_turning():
-    import numpy as np
-    from core.limo import sweep_escape, EDGE_V
-    assert sweep_escape(None, None) is None
-    assert sweep_escape(np.array([[0.5, 0.0]]), None) is None                 # far: turning is safe
-    assert sweep_escape(np.array([[-0.10, 0.15]]), None) == EDGE_V            # leg behind-left: edge forward
-    assert sweep_escape(np.array([[0.10, 0.15]]), None) == EDGE_V             # leg ahead-left, way ahead clear: forward
-    behind = np.array([[-0.2, 0.0]])
-    box = np.array([[0.10, 0.15], [0.20, 0.0]])
-    assert sweep_escape(box, behind) == 0.0                                   # boxed in: do not move or turn
-    assert sweep_escape(np.array([[0.09, -0.095]]), None) is None             # inside the body: self-hit, ignored
-
-
-def test_turn_clear_is_directional():
-    import numpy as np
-    from core.limo import turn_clear
-    front_left = np.array([[0.13, 0.15]])        # 0.20 m at +49 deg, like the robot run of 16 Dec
-    assert turn_clear(front_left, -0.6)          # turning right moves the body away from it
-    assert not turn_clear(front_left, +0.6)      # turning left swings the front-left corner into it
-    assert turn_clear(np.array([[0.05, -0.05]]), 0.6)   # inside the body: ignored (self-hit / old mark)
-    assert turn_clear(None, 0.6)
-
-
-def test_bumper_stop_turns_away_instead_of_freezing():
-    import numpy as np
-    from core.limo import LimoRobot
-
-    class IO:
-        def __init__(self):
-            self.sent = []
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    io = IO()
-    r = LimoRobot(io)
-    r.scan_points = lambda: np.array([[0.22, 0.05]])   # obstacle ahead, slightly left
-    r._send(0.15)
-    v, w = io.sent[-1]
-    assert v == 0.0 and w < 0.0                         # stopped and turning right, away from it
 
 
 def test_floor_fit_impossible_for_the_mounting_is_rejected():
@@ -316,47 +280,6 @@ def test_finish_temp_return_clears_on_arrival_without_ending_mission():
     assert not fa.temp_return and not fa.returned
 
 
-def test_pinned_robot_reverses_when_rear_clear_up_to_limit():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pts = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-
-    r0 = limo.LimoRobot(IO())
-    r0.scan_points = lambda: pts
-    r0._send(0.15)
-    assert r0.io.sent[-1] == (0.0, 0.0) and r0.reverse_steps == 0
-
-    r0.rear_clear = lambda: False
-    r0._send(0.15)
-    assert r0.io.sent[-1] == (0.0, 0.0) and r0.reverse_steps == 0
-
-    io = IO()
-    r = limo.LimoRobot(io)
-    r.scan_points = lambda: pts
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(150):
-            clock[0] += 0.05
-            r._send(0.15)
-    finally:
-        limo.time.monotonic = orig_monotonic
-    expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
-    assert r.reverse_steps == expected_steps
-    assert io.sent[0] == (-limo.REVERSE_V, 0.0)
-    assert io.sent[expected_steps - 1] == (-limo.REVERSE_V, 0.0)
-    assert io.sent[expected_steps] == (0.0, 0.0)
-    assert io.sent[-1] == (0.0, 0.0)
-
-
 def test_camera_layer_expire():
     from core.depth import CameraLayer
     from core.grid import BayesianOccupancyGrid as OccupancyGrid
@@ -397,130 +320,6 @@ def test_frontier_second_chance_limit():
     assert fa.second_chances == 4 and fa.retired.count == 0
 
 
-def test_reverse_budget_requires_real_forward_progress_before_reset():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    pts = [pinned]
-    r = limo.LimoRobot(IO())
-    r.scan_points = lambda: pts[0]
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(125):
-            clock[0] += 0.05
-            r._send(0.15)
-        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # Creep 0.10 m forward (10 steps * 0.20 m/s * 0.05 s): not enough to reset reverse budget.
-        pts[0] = None
-        for _ in range(10):
-            clock[0] += 0.05
-            r._send(0.20)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # Travel 0.30 m forward (30 steps * 0.20 m/s * 0.05 s): budget resets and reverse is allowed again.
-        pts[0] = None
-        for _ in range(30):
-            clock[0] += 0.05
-            r._send(0.20)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps > expected_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
-    finally:
-        limo.time.monotonic = orig_monotonic
-
-
-def test_reverse_total_cap_per_60s_window():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    pts = [pinned]
-    r = limo.LimoRobot(IO())
-    r.scan_points = lambda: pts[0]
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(3):
-            pts[0] = pinned
-            for _ in range(125):
-                clock[0] += 0.05
-                r._send(0.15)
-            pts[0] = None
-            for _ in range(30):
-                clock[0] += 0.05
-                r._send(0.20)
-        # 0.90 m reversed so far; 4th escape stops at REVERSE_TOTAL_MAX_M (1.0 m) inside the 60 s window.
-        pts[0] = pinned
-        for _ in range(60):
-            clock[0] += 0.05
-            r._send(0.15)
-        total_steps = int(round(limo.REVERSE_TOTAL_MAX_M / (limo.REVERSE_V * 0.05)))
-        assert r.reverse_steps == total_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # Even after 0.30 m forward, still capped within 60 s.
-        pts[0] = None
-        for _ in range(30):
-            clock[0] += 0.05
-            r._send(0.20)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps == total_steps
-
-        # Once the 60 s window rolls past old entries, reversing is allowed again.
-        clock[0] += 60.1
-        r._send(0.15)
-        assert r.reverse_steps > total_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
-    finally:
-        limo.time.monotonic = orig_monotonic
-
-
-def test_rear_clear_exception_blocks_reverse():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    r = limo.LimoRobot(IO())
-    r.scan_points = lambda: pinned
-
-    def boom():
-        raise RuntimeError("rear check failed")
-
-    r.rear_clear = boom
-    r._send(0.15)
-    assert r.io.sent[-1] == (0.0, 0.0) and r.reverse_steps == 0
-
-
 def test_camera_layer_expire_only_when_reobserved():
     from core.depth import CameraLayer
     from core.grid import BayesianOccupancyGrid as OccupancyGrid
@@ -542,140 +341,6 @@ def test_camera_layer_expire_only_when_reobserved():
     assert layer.expire(71.0, 30.0) == 1
     assert layer.occupied()[uy, ux]
     assert not layer.occupied()[ry, rx] and layer.L[ry, rx] == 0.0
-
-
-def test_flip_flop_turning_does_not_rearm_reverse_budget():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    pts = [pinned]
-    r = limo.LimoRobot(IO())
-    r.scan_points = lambda: pts[0]
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(125):
-            clock[0] += 0.05
-            r._send(0.15)
-        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # Left/right flip-flopping sums > 45 deg in abs(w)*dt but cancels net turn and must not re-arm.
-        pts[0] = None
-        for i in range(60):
-            clock[0] += 0.05
-            r.turn_in_place(0.6 if i % 2 == 0 else -0.6)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # A continuous net turn >= 45 deg in one direction does re-arm.
-        pts[0] = None
-        for _ in range(30):
-            clock[0] += 0.05
-            r.turn_in_place(0.6)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps > expected_steps and r.io.sent[-1] == (-limo.REVERSE_V, 0.0)
-    finally:
-        limo.time.monotonic = orig_monotonic
-
-
-def test_edging_does_not_rearm_reverse_budget():
-    class IO:
-        def __init__(self):
-            self.sent = []
-
-        def cmd_vel(self, v, w):
-            self.sent.append((v, w))
-
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    edge_pts = np.array([[-0.10, 0.15], [-0.10, -0.15]])
-    pts = [pinned]
-    r = limo.LimoRobot(IO())
-    r.scan_points = lambda: pts[0]
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(125):
-            clock[0] += 0.05
-            r._send(0.15)
-        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-
-        # Edging at EDGE_V (0.06 m/s) for 0.36 m (> REVERSE_MAX_M) must not re-arm reversing.
-        pts[0] = edge_pts
-        for _ in range(120):
-            clock[0] += 0.05
-            r.turn_in_place(0.6)
-        assert r.io.sent[-1] == (limo.EDGE_V, 0.0)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps == expected_steps and r.io.sent[-1] == (0.0, 0.0)
-    finally:
-        limo.time.monotonic = orig_monotonic
-
-
-def test_odometry_forward_distance_gates_reverse_reset():
-    io = FakeIO()
-    io.odom_pose = (0.0, 0.0, 0.0)
-    a84 = math.radians(84.0)
-    pinned = np.array([[0.13 * math.cos(a84), 0.13 * math.sin(a84)], [0.20, 0.0]])
-    pts = [pinned]
-    r = limo.LimoRobot(io)
-    r.scan_points = lambda: pts[0]
-    r.rear_clear = lambda: True
-    clock = [100.0]
-    orig_monotonic = limo.time.monotonic
-    limo.time.monotonic = lambda: clock[0]
-    try:
-        for _ in range(125):
-            clock[0] += 0.05
-            r._send(0.15)
-        expected_steps = int(round(limo.REVERSE_MAX_M / (limo.REVERSE_V * 0.05)))
-        assert r.reverse_steps == expected_steps and io.sent[-1] == (0.0, 0.0)
-
-        # Wheels spinning in place (odometry unchanged) must not re-arm reversing.
-        pts[0] = None
-        for _ in range(40):
-            clock[0] += 0.05
-            r._send(0.20)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps == expected_steps and io.sent[-1] == (0.0, 0.0)
-
-        # Measured forward odometry >= REVERSE_MAX_M does re-arm.
-        pts[0] = None
-        for i in range(1, 31):
-            clock[0] += 0.05
-            io.odom_pose = (0.01 * i, 0.0, 0.0)
-            r._send(0.20)
-        pts[0] = pinned
-        for _ in range(5):
-            clock[0] += 0.05
-            r._send(0.15)
-        assert r.reverse_steps > expected_steps and io.sent[-1] == (-limo.REVERSE_V, 0.0)
-    finally:
-        limo.time.monotonic = orig_monotonic
 
 
 def test_camera_layer_single_view_after_absence_does_not_expire():
@@ -802,38 +467,10 @@ def test_slam_zupt_holds_pose_when_still():
     assert called[0] == 1 and slam.error_count == 0
 
 
-def test_table_beside_robot_allows_straight_edging_not_turning():
-    xs = np.arange(-0.30, 0.301, 0.02)
-    table = np.column_stack([xs, np.full_like(xs, 0.14)])
-    assert not limo.turn_clear(table, +0.6)
-    assert not limo.turn_clear(table, -0.6)
-    assert limo.sweep_escape(table, None) == limo.EDGE_V
-
-    io = FakeIO()
-    r = limo.LimoRobot(io)
-    r.scan_points = lambda: table
-    r.turn_in_place(0.6)
-    v, w = io.sent[-1]
-    assert v == limo.EDGE_V and v > 0.0 and w == 0.0
-
-
-def test_table_beside_and_wall_in_front_blocks_edging():
-    xs = np.arange(-0.30, 0.301, 0.02)
-    table = np.column_stack([xs, np.full_like(xs, 0.14)])
-    ys = np.arange(-0.20, 0.201, 0.02)
-    wall = np.column_stack([np.full_like(ys, 0.22), ys])
-    assert limo.sweep_escape(np.vstack([table, wall]), None) == 0.0
-
-
-def test_clear_straight_ahead_uses_narrow_body_strip():
-    assert limo.clear_straight_ahead(np.array([[0.2, 0.125]]))
-    assert not limo.clear_straight_ahead(np.array([[0.2, 0.10]]))
-
-
 def test_return_reserve_s():
     from ros2_main import return_reserve_s
-    assert abs(return_reserve_s(3.5, 0.15) - 44.2) < 0.1
-    assert return_reserve_s(0, 0.15) == 15.0
+    assert abs(return_reserve_s(3.5, 0.15) - 47.2) < 0.1
+    assert return_reserve_s(0, 0.15) == 18.0
 
 
 def test_depth_input_skips_fast_turns_and_allows_slow_turns():
@@ -907,58 +544,6 @@ def test_frontier_agent_turn_and_far_defaults():
     assert fa.turn_cost_m == DOOR_TURN_COST_M
     assert fa.far_m is None
     assert fa.far_cost_per_m == 0.0
-
-
-def test_free_distances_wall_ahead_and_open_side():
-    ys = np.linspace(-1.0, 1.0, 41)
-    wall = np.column_stack([np.full_like(ys, 0.5), ys])
-    d0, d90 = limo.free_distances(wall, [0.0, 90.0])
-    assert abs(d0 - (0.5 - limo.HALF_LENGTH)) < 0.03
-    assert abs(d90 - 2.0) < 1e-9
-
-
-def test_pick_escape_bearing_avoids_left_wall_and_reports_all_blocked():
-    xs, ys = np.meshgrid(np.linspace(0.0, 0.6, 25), np.linspace(0.15, 1.0, 35))
-    left_wall = np.column_stack([xs.ravel(), ys.ravel()])
-    b, free = limo.pick_escape_bearing(left_wall, 60.0)
-    assert b is not None and b <= 0.0 and free >= 0.8
-
-    ang = np.radians(np.arange(0, 360, 5))
-    ring = np.column_stack([0.3 * np.cos(ang), 0.3 * np.sin(ang)])
-    b_all, free_all = limo.pick_escape_bearing(ring, 0.0)
-    assert b_all is None and free_all < 0.8
-
-
-def test_fit_floor_accepts_dabai_tile_noise_and_rejects_excessive_rms():
-    from core.depth import DepthObstacles
-    # Accept ~9.5 mm Dabai tile RMS and +2.8 deg / +4 cm tilted fit so floor pixels are not marked as obstacles.
-    depth_ok, k = _synthetic_depth(h=0.226, pitch_deg=2.8, box_half_w=0.0)
-    rng = np.random.RandomState(0)
-    dh_ok = rng.normal(0.0, 0.010, depth_ok.shape).astype(np.float32)
-    v = np.mgrid[0:depth_ok.shape[0], 0:depth_ok.shape[1]][0]
-    ry = (v - depth_ok.shape[0] / 2) / 120.0
-    th_ok = math.radians(2.8)
-    dz_cos_ok = math.sin(th_ok) + ry * math.cos(th_ok)
-    noisy_ok = np.where(
-        depth_ok > 0, np.maximum(0.0, (0.226 - dh_ok) / np.where(dz_cos_ok > 1e-3, dz_cos_ok, 1.0)), 0.0
-    ).astype(np.float32)
-    cam_ok = DepthObstacles(cam_x=0.1, height_m=0.186, pitch_deg=0.0, stride=2)
-    cam_ok.set_intrinsics(k)
-    fit = cam_ok.fit_floor(noisy_ok)
-    assert fit is not None and 0.006 < fit["rms_m"] <= 0.011
-    assert abs(cam_ok.height_m - 0.226) < 0.015 and abs(cam_ok.pitch_deg - 2.8) < 1.0
-
-    # Reject genuinely noisy non-planar cloud (> 11 mm RMS).
-    depth, k = _synthetic_depth(h=0.18, pitch_deg=5.0, box_half_w=0.0)
-    dh = rng.normal(0.0, 0.025, depth.shape).astype(np.float32)
-    th = math.radians(5.0)
-    dz_cos = math.sin(th) + ry * math.cos(th)
-    noisy = np.where(depth > 0, np.maximum(0.0, (0.18 - dh) / np.where(dz_cos > 1e-3, dz_cos, 1.0)), 0.0).astype(np.float32)
-    cam = DepthObstacles(cam_x=0.1, height_m=0.18, pitch_deg=5.0, stride=2)
-    cam.set_intrinsics(k)
-    assert cam.fit_floor(noisy) is None
-    assert cam.rejected is not None and "rms_m" in cam.rejected and cam.rejected["rms_m"] > 0.011
-    assert abs(cam.height_m - 0.18) < 1e-9 and abs(cam.pitch_deg - 5.0) < 1e-9
 
 
 def test_graded_cost_passes_narrow_door_and_stays_clear_in_open():
@@ -1088,25 +673,3 @@ def test_compiled_astar_and_vectorized_frontier_helpers():
         assert fa._visible_unknown(20, 20, 90, 50, min_need=3) == 3
     finally:
         planner.GRADED_COST = saved_g
-
-
-def test_step_escape_aborts_when_pinned_and_recovers_straight():
-    from ros2_main import step_escape
-    io = FakeIO()
-    r = limo.LimoRobot(io)
-    pz = SimpleNamespace(x=0.0, y=0.0, yaw=0.0)
-    # Blocked in front and on side: cannot turn or go straight -> aborts after 2.5 s instead of 10 s.
-    pinned = np.array([[0.20, 0.0], [0.13, 0.15]])
-    esc = {"target_yaw": -1.5, "start": (0.0, 0.0), "t0": 10.0, "drive": True,
-           "prog": (0.0, 0.0, 0.0, 10.0), "tried_fwd": False}
-    done1, _ = step_escape(esc, pz, pinned, 11.0, r)
-    assert not done1
-    done2, _ = step_escape(esc, pz, pinned, 12.6, r)
-    assert done2 and io.sent[-1] == (0.0, 0.0)
-
-    # Side obstacle blocks turn, but straight ahead is clear -> switches to driving straight after 2.0 s.
-    side_only = np.array([[0.0, 0.14]])
-    esc2 = {"target_yaw": -1.5, "start": (0.0, 0.0), "t0": 10.0, "drive": True,
-            "prog": (0.0, 0.0, 0.0, 10.0), "tried_fwd": False}
-    done3, _ = step_escape(esc2, pz, side_only, 12.1, r)
-    assert not done3 and esc2["tried_fwd"] is True and io.sent[-1][0] > 0.0

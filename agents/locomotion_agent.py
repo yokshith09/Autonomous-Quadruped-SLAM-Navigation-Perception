@@ -57,6 +57,10 @@ class LocomotionAgent(BaseAgent):
         self._goal_best_time = None
         self._load_hist = deque(maxlen=STALL_WINDOW)  # hip load / gait command, one sample per walking step
         self._odom_hist = deque(maxlen=STALL_WINDOW)  # forward odometry reported over the same steps
+        # LIMO (ros2_main.py): False = its own safety check and manoeuvre planner handle obstacles, so no swerving, no
+        # stall watchdog and no turn-away here.
+        self.reactive: bool = True
+        self.turn_exit_rad: Optional[float] = None  # once turning on the spot, go on until the error is below this
         self.last_load = float("nan")  # latest hip load / command, recorded for offline contact studies
 
     def initialize(self) -> bool:
@@ -299,7 +303,7 @@ class LocomotionAgent(BaseAgent):
                 # Close-range frontal bumper safety envelope (narrowed so lateral doorposts don't trigger false swerving)
                 avoidance_yaw = 0.0
                 obst = self._obstacle_points() if self.latest_scan is not None else None
-                if obst is not None and len(obst) > 0:
+                if self.reactive and obst is not None and len(obst) > 0:
                     pts = obst
                     x_b = pts[:, 0]
                     y_b = pts[:, 1]
@@ -321,7 +325,8 @@ class LocomotionAgent(BaseAgent):
                     if (current_time - getattr(self, 'last_avoid_log_time', 0.0)) > 2.5:
                         self.last_avoid_log_time = current_time
                         print(f"  [LOCOMOTION] Proximity safety envelope: Repelling from obstacle cluster (steer bias: {avoidance_yaw:+.2f} rad)")
-                elif abs_err > TURN_IN_PLACE_RAD:
+                elif abs_err > TURN_IN_PLACE_RAD or (self.turn_exit_rad is not None and self.state_str == "TURN"
+                                                     and abs_err > self.turn_exit_rad):
                     # Turn in place, then walk straight: rotating while translating destabilises scan matching
                     # (Zhang et al., "stepwise and consistent motions", arXiv 2503.17005). This used to walk at 0.35
                     # above 0.95 rad and at 0.75 between 0.45 and 0.95 rad.
@@ -333,7 +338,7 @@ class LocomotionAgent(BaseAgent):
 
                 # Anti-stuck watchdog: verify physical progress every 1.0s
                 self._window_steps += 1
-                self._walk_steps += 1 if self.speed > 0.2 else 0
+                self._walk_steps += 1 if self.speed > 0.2 and self.reactive else 0
                 if current_time - self.last_stuck_check_time >= 1.0:
                     dist_moved = math.hypot(rx - self.last_stuck_pos[0], ry - self.last_stuck_pos[1])
                     # Turn-then-walk dithering samples as "walking" now and then without ever walking a second: only a

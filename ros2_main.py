@@ -26,11 +26,15 @@ import numpy as np
 
 from agents import (MessageBus, SLAMAgent, MappingAgent, FrontierAgent, PlanningAgent, LocomotionAgent,
                     SupervisorAgent)
+from agents.bus import MissionEventMsg
+from agents.coverage_agent import CoverageAgent
 from agents.lidar_perception_agent import LidarPerceptionAgent
 from core import limo
 from core.depth import DepthObstacles, CameraLayer, depth_to_metres, filter_near_lidar
 from core.recovery import Recovery, SPIN_W
+from core import local_motion
 from core import planner as planner_module
+from core.scan_map import ScanMapEstimator
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GRID_RES = 0.05
@@ -101,6 +105,8 @@ def build_agents(bus, io, profile, args):
     perception = LidarPerceptionAgent(bus, io, yaw_offset=math.radians(args.lidar_yaw_offset_deg))
     slam = SLAMAgent(bus, initial_x=0.0, initial_y=0.0, initial_yaw=0.0)
     slam.zupt = True
+    if profile.get("scan_map", True):
+        slam.pose_estimator = ScanMapEstimator(0.0, 0.0, 0.0)
     est = slam.pose_estimator
     for key, attr, cast in (("manhattan_gain", "manhattan_gain", float),
                             ("submap_keyframes", "submap_keyframes", int),
@@ -109,10 +115,14 @@ def build_agents(bus, io, profile, args):
             setattr(est, attr, cast(profile[key]))
     mapping = MappingAgent(bus, -h, h, -h, h, resolution=GRID_RES)
     mapping.ray_sample_rate = 1
-    frontier = FrontierAgent(bus, grid_ref=mapping.grid)
+    mapping.grid.lidar = True
+    frontier = (CoverageAgent(bus, grid_ref=mapping.grid, speed=0.8 * limo.MAX_V) if profile.get("coverage", True)
+                else FrontierAgent(bus, grid_ref=mapping.grid))
     planning = PlanningAgent(bus, grid_ref=mapping.grid)
     robot = limo.LimoRobot(io, yaw_offset=math.radians(args.lidar_yaw_offset_deg))
     locomotion = LocomotionAgent(bus, robot_driver=robot)
+    locomotion.reactive = False      # obstacles are handled by core/local_motion.py
+    locomotion.turn_exit_rad = 0.15
     locomotion.calibrate_until = float(profile.get("gyro_calibration_s", 0.0))
     supervisor = SupervisorAgent(bus)
     mapping.small_blob_label = "obstacle"    # blobs are labelled by size only; on a real robot "chair" is misleading
@@ -159,8 +169,8 @@ AGENT_MS = {}
 
 
 def return_reserve_s(dist_m, max_v):
-    """Time reserve for return home: ~25% longer path at the speed cap plus 15 s for turns."""
-    return 15.0 + 1.25 * dist_m / max(0.05, max_v)
+    """Time reserve for return home: the way home (measured on the map) at 80 % of the speed cap plus 18 s for turns."""
+    return 18.0 + 1.25 * dist_m / max(0.05, max_v)
 
 
 def turning_too_fast(prev, yaw, t, max_rate):
@@ -220,6 +230,30 @@ def lookup_pose(pose_hist, stamp_s, max_age_s=0.40):
     return None
 
 
+def warmup_all():
+    """Run every compiled part once on a toy map, so nothing compiles while the robot is driving (the first start after
+    an update takes about a minute on the robot; later starts load numba's cache)."""
+    from agents.bus import PoseMsg
+    from core.grid import BayesianOccupancyGrid
+    planner_module.warmup()
+    local_motion.warmup()
+    a = np.linspace(-2.0, 2.0, 200)
+    pts = np.column_stack([1.5 * np.cos(a), 1.5 * np.sin(a)])
+    g = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, GRID_RES)
+    g.lidar = True
+    for _ in range(3):
+        g.update_from_depth_points(np.column_stack([pts, np.full(200, limo.LIDAR_Z)]), (0.0, 0.0), sample_rate=1)
+    agent = CoverageAgent(MessageBus(), grid_ref=g)
+    agent.no_corner_cut = True
+    agent.on_pose(PoseMsg(timestamp=0.0, x=0.0, y=0.0, yaw=0.0))
+    agent.step(1.0)
+    est = ScanMapEstimator(0.0, 0.0, 0.0, half_m=3.0)
+    est.update(pts)
+    est.update(pts, odom_dx=0.01)
+    if agent.error_count:
+        raise RuntimeError("the coverage agent failed its self-test, see the message above")
+
+
 class DepthInput:
     """Depth camera -> camera obstacle layer of the map (core/depth.py). Fed from the ROS callbacks, stepped by the loop."""
 
@@ -227,13 +261,13 @@ class DepthInput:
         self.cam = DepthObstacles(cam_x=float(profile.get("camera_x_m", 0.10)),
                                   height_m=float(profile.get("camera_height_m", 0.15)),
                                   pitch_deg=float(profile.get("camera_pitch_deg", 0.0)),
-                                  max_range=float(profile.get("camera_max_range_m", 1.8)))
+                                  max_range=float(profile.get("camera_max_range_m", 1.8)), slope_slack=0.03)
         self.cam_near_lidar_m = float(profile.get("camera_near_lidar_m", 0.10))
         self.layer = CameraLayer(grid.grid_log_odds.shape)
         self.grid = grid
         self.msg, self.seq, self.done_seq = None, 0, 0
         self.frames = 0
-        self.last_frame_t = -1e9
+        self.last_frame_t = self.last_msg_t = -1e9
         self.fit = None                 # floor fit result (camera height and tilt measured at start)
         self.last_obstacles = 0         # obstacle pixels (sampled) in the last frame
         self._near = (None, -1)
@@ -256,6 +290,7 @@ class DepthInput:
         if self.msg is None or self.seq == self.done_seq or self.cam.K is None:
             return False
         self.done_seq = self.seq
+        self.last_msg_t = t
         m = self.msg
         looked = lookup_pose(pose_hist, msg_stamp_s(m))
         if looked is not None:
@@ -267,6 +302,7 @@ class DepthInput:
                                 or (looked is None and turning_too_fast(prev, pose.yaw, t, self.max_turn_rate))):
             self.skipped_turning += 1
             return False
+        self.cam.stride = max(1, m.width // 106)    # about 7000 points whatever the image size
         d = depth_to_metres(m.data, m.height, m.width, m.step, m.encoding)
         if d is None:
             return False
@@ -285,6 +321,18 @@ class DepthInput:
         self.last_frame_t = t
         return True
 
+    def low_marks(self, region=np.s_[:, :]):
+        """Camera obstacle cells and what they hide. A low box shows only the faces the camera looked at, and the lidar
+        passes over it, so the floor behind its edge looks free: up to 20 cm of floor next to a mark that the camera has
+        not seen at least twice (nor the robot driven over) counts as part of the obstacle."""
+        import cv2
+        occ = self.layer.occupied()[region]
+        hidden = (self.layer.L[region] > -0.7).astype(np.uint8)
+        grown = occ.astype(np.uint8)
+        for _ in range(4):
+            grown = cv2.dilate(grown, np.ones((3, 3), np.uint8)) & hidden
+        return occ | (grown > 0)
+
     def near_points_base(self, pose, radius_m=1.2):
         """Camera-layer obstacles within radius_m, in the robot frame: used by the bumper stop and the obstacle
         envelope, so an obstacle the camera saw stays known when it is too close for the camera (< ~0.25 m)."""
@@ -295,8 +343,10 @@ class DepthInput:
         cx, cy = g.world_to_grid(pose.x, pose.y)
         r = int(radius_m / g.res)
         y0, x0 = max(0, cy - r), max(0, cx - r)
-        ys, xs = np.nonzero(self.layer.occupied()[y0:cy + r + 1, x0:cx + r + 1])
-        wx, wy = (xs + x0 + 0.5) * g.res + g.x_min, (ys + y0 + 0.5) * g.res + g.y_min
+        ys, xs = np.nonzero(self.low_marks(np.s_[y0:cy + r + 1, x0:cx + r + 1]))
+        # All four corners of each cell: the obstacle may be anywhere in its 5 cm.
+        wx = (xs[:, None] + x0 + np.array([0.05, 0.95, 0.05, 0.95])).ravel() * g.res + g.x_min
+        wy = (ys[:, None] + y0 + np.array([0.05, 0.05, 0.95, 0.95])).ravel() * g.res + g.y_min
         dx, dy = wx - pose.x, wy - pose.y
         c, s = math.cos(pose.yaw), math.sin(pose.yaw)
         pts = np.column_stack([c * dx + s * dy, -s * dx + c * dy])
@@ -363,11 +413,35 @@ def recovery_clear(grid, depth, frontier, driven, pose, radius_m=1.0, t=None):
     return int(np.count_nonzero(near))
 
 
-def _robot_points(robot):
-    """Combined robot-frame lidar and camera obstacle points for escape direction checks."""
-    extra = robot.extra_points() if robot.extra_points is not None else None
-    pts = [q for q in (robot.scan_points(), extra) if q is not None and len(q)]
-    return np.vstack(pts) if pts else np.zeros((0, 2))
+def seen_floor_window(grid, driven, pose):
+    """Floor that has been seen or driven, sampled in the robot frame (the window core.local_motion searches)."""
+    n = 2 * int(round(local_motion.WIN / local_motion.RES)) + 1
+    q = (np.arange(n) - n // 2) * local_motion.RES
+    bx, by = np.meshgrid(q, q)
+    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+    gx = ((c * bx - s * by + pose.x - grid.x_min) / grid.res).astype(int)
+    gy = ((s * bx + c * by + pose.y - grid.y_min) / grid.res).astype(int)
+    ok = (gx >= 0) & (gx < grid.width) & (gy >= 0) & (gy < grid.height)
+    out = np.zeros((n, n), bool)
+    out[ok] = (grid.grid_log_odds[gy[ok], gx[ok]] <= grid.thresh_free) | driven[gy[ok], gx[ok]]
+    return out
+
+
+def path_target(path, target_msg, pose, ahead_m=0.8):
+    """Where a manoeuvre should lead, in the robot frame: the path point ahead_m further on, else the current target."""
+    if path:
+        d = [math.hypot(x - pose.x, y - pose.y) for x, y in path]
+        i = int(np.argmin(d))
+        while i < len(path) - 1 and d[i] < ahead_m:
+            i += 1
+        wx, wy = path[i]
+    elif target_msg is not None:
+        wx, wy = target_msg.target_wx, target_msg.target_wy
+    else:
+        return None
+    c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+    dx, dy = wx - pose.x, wy - pose.y
+    return c * dx + s * dy, -s * dx + c * dy
 
 
 def route_agent_prints(log_path):
@@ -387,7 +461,7 @@ def route_agent_prints(log_path):
 
     import agents as pkg
     for name in ("slam_agent", "mapping_agent", "frontier_agent", "planning_agent", "locomotion_agent",
-                 "supervisor_agent", "base", "lidar_perception_agent"):
+                 "supervisor_agent", "base", "lidar_perception_agent", "coverage_agent"):
         mod = sys.modules.get(f"{pkg.__name__}.{name}")
         if mod is not None:
             mod.print = agent_print
@@ -435,34 +509,6 @@ def save_results(run_dir, agents, rows, summary, depth=None):
         json.dump(summary, f, indent=1)
 
 
-def step_escape(escape, pz, pts, t, robot):
-    """Run one tick of LOOK_AND_GO; aborts early after 2.5 s with no motion/turn so Recovery can act."""
-    px0, py0, pyaw0, pt0 = escape["prog"]
-    if math.hypot(pz.x - px0, pz.y - py0) >= 0.03 or abs(limo.norm_angle(pz.yaw - pyaw0)) >= 0.05:
-        escape["prog"] = (pz.x, pz.y, pz.yaw, t)
-        pt0 = t
-    err = limo.norm_angle(escape["target_yaw"] - pz.yaw)
-    aligned = abs(err) <= math.radians(10.0)
-    moved = math.hypot(pz.x - escape["start"][0], pz.y - escape["start"][1])
-    if (not aligned) and (t - pt0 >= 2.0) and not escape["tried_fwd"] and limo.clear_straight_ahead(pts):
-        escape["target_yaw"] = pz.yaw
-        escape["drive"] = True
-        escape["tried_fwd"] = True
-        escape["prog"] = (pz.x, pz.y, pz.yaw, t)
-        err, aligned = 0.0, True
-    done = (t - escape["t0"] >= 10.0
-            or (t - pt0 >= 2.5)
-            or (escape["drive"] and moved >= 0.8)
-            or (aligned and (not escape["drive"] or limo.blocked_ahead(pts))))
-    if done:
-        robot.stop_motors()
-    elif not aligned:
-        robot.turn_in_place(0.6 if err > 0.0 else -0.6)
-    elif escape["drive"]:
-        robot.drive_straight(0.10)
-    return done, moved
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--max-time", type=float, default=300.0, help="mission length in seconds (default 300)")
@@ -484,6 +530,7 @@ def main(argv=None):
                     help="colour image for the web page and the snapshots (not used for mapping); '' = off")
     ap.add_argument("--depth-topic", default="/camera/depth/image_raw",
                     help="depth image: obstacles below/above the lidar plane go into the map; '' = off")
+    ap.add_argument("--allow-no-camera", action="store_true", help="drive although the depth camera sends nothing")
     ap.add_argument("--depth-info-topic", default="/camera/depth/camera_info")
     ap.add_argument("--record", action="store_true",
                     help="also record /scan /odom /imu /cmd_vel /tf with 'ros2 bag record' into the run folder (for replay)")
@@ -562,48 +609,26 @@ def main(argv=None):
     driven = np.zeros(mapping.grid.grid_log_odds.shape, bool)   # floor the robot's body has been on
     planner_module.PASSABLE = driven   # the planner and the frontier's reachability treat it as passable
 
-    def map_points_near():
-        """Occupied map cells (lidar or camera) within 0.30 m, in the robot frame: what a turn on the spot could clip,
-        including what is behind the robot where the lidar cannot see."""
-        pz = slam.pose_estimator.pose
-        ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.30)
-        wx = (xs + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
-        wy = (ys + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
+    def map_points_near(radius_m=0.45):
+        """Occupied lidar map cells behind the robot, where the lidar is blind (|bearing| > 105 deg), and unseen
+        obstacles the body was stopped by, in the robot frame."""
+        pz, g = slam.pose_estimator.pose, mapping.grid
+        ys, xs = disk_cells(g, pz.x, pz.y, radius_m)
+        dx = (xs + 0.5) * g.res + g.x_min - pz.x
+        dy = (ys + 0.5) * g.res + g.y_min - pz.y
         c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
-        bx, by = wx * c + wy * s_, -wx * s_ + wy * c
-        # Lidar marks only where the lidar is blind (behind, |bearing| > 105 deg); in its view the live scan decides.
-        # Mock 16 Dec: marks 0.20 m ahead left by a passing person (too close for the lidar to clear) boxed it in.
-        occ = (mapping.grid.grid_log_odds[ys, xs] > mapping.grid.thresh_occ) & (np.abs(np.arctan2(by, bx)) > np.radians(105))
+        bx, by = dx * c + dy * s_, -dx * s_ + dy * c
+        occ = (g.grid_log_odds[ys, xs] > g.thresh_occ) & (np.abs(np.arctan2(by, bx)) > np.radians(105))
         if depth is not None:
-            occ |= depth.layer.occupied()[ys, xs]   # camera memory: low objects the lidar never sees
-        if not np.any(occ):
-            return None
-        return np.column_stack([bx[occ], by[occ]])
+            occ &= ~depth.layer.occupied()[ys, xs]    # camera marks come through robot.extra_points
+        pts = np.column_stack([bx[occ], by[occ]])
+        if bumps.points:
+            q = np.array(bumps.points)[:, :2] - (pz.x, pz.y)
+            pts = np.vstack([pts, np.column_stack([q[:, 0] * c + q[:, 1] * s_, -q[:, 0] * s_ + q[:, 1] * c])])
+        return pts
 
+    bumps = local_motion.BumpSensor()
     locomotion.robot.map_points = map_points_near
-
-    def rear_clear_now():
-        """True when the strip 0.10..0.35 m behind the robot (body width + 0.04 m each side) is driven floor with no
-        occupied cell in the lidar grid or camera layer (run limo_20261217_131439)."""
-        pz = slam.pose_estimator.pose
-        ys, xs = disk_cells(mapping.grid, pz.x, pz.y, 0.42)
-        if len(xs) == 0:
-            return False
-        wx = (xs + 0.5) * mapping.grid.res + mapping.grid.x_min - pz.x
-        wy = (ys + 0.5) * mapping.grid.res + mapping.grid.y_min - pz.y
-        c, s_ = math.cos(pz.yaw), math.sin(pz.yaw)
-        bx, by = wx * c + wy * s_, -wx * s_ + wy * c
-        in_len = (bx >= -0.35) & (bx <= -0.10)
-        core = in_len & (np.abs(by) <= 0.08)
-        strip = in_len & (np.abs(by) <= limo.HALF_WIDTH + 0.04)
-        if not np.any(core) or not np.all(driven[ys[core], xs[core]]):
-            return False
-        occ = mapping.grid.grid_log_odds[ys[strip], xs[strip]] > mapping.grid.thresh_occ
-        if depth is not None:
-            occ |= depth.layer.occupied()[ys[strip], xs[strip]]
-        return not bool(np.any(occ))
-
-    locomotion.robot.rear_clear = rear_clear_now
     stall = {"anchor": None, "longest_s": 0.0}
     snaps = []
     status = {"run": run_id, "state": "starting"}
@@ -631,17 +656,33 @@ def main(argv=None):
     errors, rows, loop_ms = {}, [], []
     step, stale_steps, overruns = 0, 0, 0
     end_reason = "interrupted"
-    from core import planner as _planner
-    _planner.warmup()
+    print("  Preparing (first start after an update: about a minute) ...", flush=True)
+    warmup_all()
+    if depth is not None and drive and not args.allow_no_camera:
+        t_end = time.monotonic() + SENSOR_WAIT_S
+        while (depth.seq == 0 or depth.cam.K is None) and time.monotonic() < t_end:
+            rclpy.spin_once(io, timeout_sec=0.1)
+        if depth.seq == 0 or depth.cam.K is None:
+            print(f"  [ERROR] No depth image on {args.depth_topic}: low obstacles would be invisible, so the robot does not "
+                  f"start.\n          Restart the camera: pkill -f orbbec_camera_node; sleep 2; ros2 launch orbbec_camera "
+                  f"dabai.launch.py enable_ir:=false\n          (--allow-no-camera drives without it: only on a floor "
+                  f"without low obstacles)")
+            if bag is not None:
+                bag.send_signal(signal.SIGINT)
+            io.destroy_node()
+            rclpy.shutdown()
+            return 2
+    spin(io, rclpy)
+    io.take_gyro_dyaw()
     t0 = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
     cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
     last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
-    escape = None
-    last_escape_end = -1e9
-    escapes = 0
+    man, man_tries, man_wait, man_count, man_fail = None, 0, 0.0, 0, 0
+    cam_warn_t = -1e9
+    bump_odom, live_prev, man_back_until = None, False, -1.0
     pose_hist = deque(maxlen=128)
     snap_dir = os.path.join(run_dir, "snapshots")
     try:
@@ -691,6 +732,9 @@ def main(argv=None):
                         errors["DepthInput"] = errors.get("DepthInput", 0) + 1
                         if errors["DepthInput"] == 1:
                             log_event(agent_log, t, f"  [CAMERA] depth frame failed: {e}")
+                    if t - max(depth.last_frame_t, depth.last_msg_t, calib) > 3.0 and t - cam_warn_t > 10.0:
+                        cam_warn_t = t
+                        log_event(agent_log, t, "  [CAMERA] no depth image for 3 s: low obstacles are not seen now")
                     if not calibrating and not depth.fit_reported:
                         depth.fit_reported = True
                         if depth.fit:
@@ -729,12 +773,13 @@ def main(argv=None):
                 else:
                     stall["longest_s"] = max(stall["longest_s"], t - a[2])
                 # Keep time for the way home: start returning when the time left is what the trip back needs
-                # (~25 % longer than straight-line distance at the speed cap, plus 15 s for turns).
+                # (length of the way home on the map, see return_reserve_s).
                 pz = slam.pose_estimator.pose
-                need = return_reserve_s(math.hypot(pz.x, pz.y), limo.MAX_V)
+                need = return_reserve_s(max(math.hypot(pz.x, pz.y), getattr(frontier, "home_len", 0.0)), limo.MAX_V)
                 if return_started is None and frontier.return_point is not None and t > args.max_time - need:
                     return_started = t
                     frontier.force_return = True
+                    man = None
                     log_event(agent_log, t, f"  [RETURN] {args.max_time - t:.0f} s left, {math.hypot(pz.x, pz.y):.1f} m from the start: "
                               f"returning now")
                 # End temporary recovery backoff once the robot moves >= 1 m away or 20 s elapse (16 Dec: P4)
@@ -744,31 +789,58 @@ def main(argv=None):
                     retreat = None
                     log_event(agent_log, t, "  [RECOVERY] moved away from where it was stuck: exploring again")
                 if step % 20 == 0:
+                    if depth is not None:
+                        planner_module.LOW_MARKS = (depth.layer.occupied(), depth.low_marks())
                     step_agent(frontier, t, errors)
                 if step % 5 == 0:
                     step_agent(planning, t, errors)
-                # Trigger look-and-go at 5 s before recovery's 10 s clear so the robot leaves pockets on its own.
-                if (drive and t >= calib and not getattr(frontier, "returned", False)
-                        and escape is None and recovery.action is None
-                        and t - stall["anchor"][2] >= 5.0 and t - last_escape_end >= 10.0):
-                    pts = _robot_points(locomotion.robot)
-                    tgt = bus.get_latest("frontier/target")
-                    goal_deg = math.degrees(limo.norm_angle(
-                        math.atan2(tgt.target_wy - pz.y, tgt.target_wx - pz.x) - pz.yaw)) if tgt is not None else 0.0
-                    b, free = limo.pick_escape_bearing(pts, goal_deg)
-                    esc_drive = b is not None
-                    if not esc_drive:
-                        d_pos, d_neg = limo.free_distances(pts, [90.0, -90.0])
-                        b = 90.0 if d_pos >= d_neg else -90.0
-                        free = float(max(d_pos, d_neg))
-                    escape = {"target_yaw": limo.norm_angle(pz.yaw + math.radians(b)),
-                              "start": (pz.x, pz.y), "t0": t, "drive": esc_drive,
-                              "prog": (pz.x, pz.y, pz.yaw, t), "tried_fwd": False}
-                    escapes += 1
-                    log_event(agent_log, t, f"  [ESCAPE] stuck 5 s: turning to {b:+.0f} deg ({free:.1f} m free)"
-                              f"{' and driving' if esc_drive else ', looking again'}")
-                act = recovery.step(t, pz.x, pz.y,
-                                    active=drive and t >= calib and not getattr(frontier, "returned", False))
+                robot = locomotion.robot
+                q0, q1 = (pose_hist[-2], pose_hist[-1]) if len(pose_hist) > 1 else (pose_hist[-1],) * 2
+                od, od_prev = io.odom_pose, bump_odom
+                bump_odom = od
+                if live_prev and od_prev is not None and bumps.step(
+                        t, robot.v_sent, robot.w_sent, math.hypot(od[0] - od_prev[0], od[1] - od_prev[1]), wz_now * period,
+                        period, (q1[1], q1[2], q1[3])):
+                    log_event(agent_log, t, f"  [BUMP] pushing (v {robot.v_sent:+.2f}, w {robot.w_sent:+.2f}) without moving: "
+                              f"something unseen is touching the robot; backing away")
+                    man, robot.blocked_s = None, 9.0
+                # The planner sees bumps too, but only while they are kept: a person's foot must not close a doorway.
+                mapping.contact_cells = {mapping.grid.world_to_grid(bx_, by_) for bx_, by_, _ in bumps.points}
+                live = drive and t >= calib and not getattr(frontier, "returned", False)
+                live_prev = live
+                if math.hypot(pz.x - stall["anchor"][0], pz.y - stall["anchor"][1]) < 1e-9 and man is None:
+                    man_tries = 0                      # real progress since the last manoeuvre
+                if live and man is None and recovery.action is None and t >= man_wait and (
+                        robot.blocked_s >= 1.2 or getattr(frontier, "boxed_in", False) or (planning.current_path and t - stall["anchor"][2] >= 6.0)):
+                    tgt = path_target(planning.current_path, bus.get_latest("frontier/target"), pz)
+                    # Nothing can be reached from here, or the last plans led nowhere: get to a place with room to turn.
+                    back_out = getattr(frontier, "boxed_in", False) or t < man_back_until or (
+                        tgt is None and robot.blocked_s > 0.0)
+                    if back_out:
+                        tgt = (-0.9, 0.0)
+                    seen = seen_floor_window(mapping.grid, driven, pz)
+                    plan = lambda: [] if tgt is None else local_motion.plan_manoeuvre(
+                        np.vstack([robot.near_points(), map_points_near(1.2)]), tgt, seen, back_out)
+                    moves = plan()
+                    if not moves and bumps.points:
+                        bumps.points = []              # where it was touched is a guess: do not let it lock the robot in
+                        moves = plan()
+                    if moves and moves[-1][0] == "drive" and moves[-1][1] > 0.15:
+                        moves[-1] = ("drive", 0.15)    # open floor from there on: back to normal path following
+                    man_wait = t + 1.0
+                    man_tries += 1
+                    if moves and man_tries <= 5:
+                        man_count += 1
+                        man = local_motion.Manoeuvre(moves, pz.x, pz.y, pz.yaw)
+                        log_event(agent_log, t, "  [MANOEUVRE] " + ", ".join(
+                            f"turn {math.degrees(a):+.0f} deg" if k == "turn" else f"drive {a:+.2f} m" for k, a in moves))
+                    elif tgt is not None:
+                        man_fail += 1
+                        man_tries, man_wait, man_back_until = 0, t + 2.0, t + 12.0
+                        log_event(agent_log, t, "  [MANOEUVRE] no way towards this target from here: choosing another")
+                        bus.publish("mission/event", MissionEventMsg(timestamp=t, event_type="ROBOT_STUCK",
+                                                                     details={"x": pz.x, "y": pz.y}))
+                act = recovery.step(t, pz.x, pz.y, active=live) if man is None else None
                 if act == "clear":
                     n = recovery_clear(mapping.grid, depth, frontier, driven, pz, t=t)
                     log_event(agent_log, t, f"  [RECOVERY] no progress for 10 s: driven floor marked free, {n} nearby marks forgotten, "
@@ -779,24 +851,20 @@ def main(argv=None):
                     log_event(agent_log, t, "  [RECOVERY] still stuck after clear and spin: backing off along the way home for up to "
                               "20 s")
                 elif recovery.fired == "spin":
-                    escape = None
                     log_event(agent_log, t, "  [RECOVERY] still no progress: turning once round to look again")
-                if escape is not None:
-                    done, moved = step_escape(escape, pz, _robot_points(locomotion.robot), t, locomotion.robot)
-                    locomotion.publish_odometry_only(t, "LOOK_AND_GO")
-                    locomotion.state_str = "LOOK_AND_GO"
-                    if done:
-                        if moved >= 0.25:
-                            stall["anchor"] = (pz.x, pz.y, t)
-                        old_tgt = getattr(frontier, "committed_target", None)
-                        frontier.committed_target = None
-                        if old_tgt is not None and hasattr(frontier, "failed_places"):
-                            fg = getattr(frontier, "grid", None) or mapping.grid
-                            wx, wy = fg.grid_to_world(int(old_tgt[0]), int(old_tgt[1]))
-                            frontier.failed_places.add("fail", wx, wy, t=t)
-                        log_event(agent_log, t, f"  [ESCAPE] done: moved {moved:.2f} m")
-                        escape = None
-                        last_escape_end = t
+                if man is not None:
+                    q = pose_hist[-1]
+                    cmd = man.step(q[1], q[2], q[3], robot.refused)
+                    if cmd is None or man.refused_s >= 0.5:
+                        man = None
+                        robot.blocked_s = 0.0
+                        robot.stop_motors()
+                        locomotion.stuck_ticks, locomotion.waypoints, locomotion.wp_idx = 0, [], 0
+                        planning.current_path, planning.last_planned_goal = [], None    # plan afresh from here
+                        recovery.anchor = (pz.x, pz.y, t)
+                    else:
+                        robot.drive(*cmd, margin=local_motion.EXEC_MARGIN)
+                    locomotion.publish_odometry_only(t, "MANOEUVRE")
                 elif act == "spin":
                     locomotion.robot.turn_in_place(SPIN_W)
                     locomotion.publish_odometry_only(t)
@@ -820,6 +888,12 @@ def main(argv=None):
                             os.makedirs(snap_dir, exist_ok=True)
                             name = f"{len(snaps):04d}.jpg"
                             cv2.imwrite(os.path.join(snap_dir, name), img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                            if depth is not None and depth.msg is not None:   # raw depth (16-bit PNG, mm) for offline study
+                                dm = depth_to_metres(depth.msg.data, depth.msg.height, depth.msg.width, depth.msg.step,
+                                                     depth.msg.encoding)
+                                if dm is not None:
+                                    cv2.imwrite(os.path.join(snap_dir, f"{len(snaps):04d}_depth.png"),
+                                                np.clip(np.nan_to_num(dm) * 1000.0, 0, 65535).astype(np.uint16))
                             snaps.append((round(t, 2), round(driven_m, 2), round(p.x, 3), round(p.y, 3),
                                           round(p.yaw, 3), name))
                 if t - last_status > 1.0:
@@ -884,12 +958,16 @@ def main(argv=None):
                 "height_m_used": round(depth.cam.height_m, 3), "pitch_deg_used": round(depth.cam.pitch_deg, 1),
                 "obstacle_cells": int(np.count_nonzero(depth.layer.occupied())),
                 "skipped_turning": depth.skipped_turning},
+            "camera_intrinsics": None if depth is None else depth.cam.K,
+            "scan_match": {"updates": getattr(slam.pose_estimator, "updates_n", None),
+                           "accepted": getattr(slam.pose_estimator, "accepted_n", None)},
+            "covered_m2": round(getattr(frontier, "covered_m2", 0.0), 1),
             "agent_ms_p95": {k: round(float(np.percentile(v, 95)), 1) for k, v in AGENT_MS.items() if v},
             "snapshots": len(snaps),
             "recoveries": recovery.log,
-            "escapes": escapes,
-            "turns_edged_clear": locomotion.robot.turn_blocks,
-            "reverse_steps": locomotion.robot.reverse_steps,
+            "bumps": bumps.count,
+            "manoeuvres": man_count,
+            "manoeuvres_failed": man_fail,
             "longest_stall_s": round(stall["longest_s"], 1),
         }
         status["state"] = "finished: " + end_reason

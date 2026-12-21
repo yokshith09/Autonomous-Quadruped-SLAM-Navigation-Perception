@@ -3,6 +3,9 @@
 Antigravity owns the work from here: plan, code, test, run the mock, analyse robot runs, document. The owner runs the
 real robot and sends the terminal output and run folders. Read this file fully before the first change.
 
+> **Superseded on 21 Dec 2026:** the owner moved the work back to Claude. Sections 4-6 describe the state before
+> `docs/results/limo_rebuild_2026-12-21.md`; sections 7 and 8 (robot test protocol, presentation) are still valid.
+
 ## 1. Context (read these first)
 
 | File | Why |

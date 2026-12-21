@@ -25,3 +25,4 @@ runs/*/trunc.npz
 
 # raw ros2 bags from --record (large; keep on the robot / backup drive)
 runs/*/bag/*.db3
+runs/sim/

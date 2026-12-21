@@ -86,20 +86,20 @@ keyboard teleop (`ros2 launch limo_bringup limon_teletop_keyboard.launch.py` in 
 
 Start the camera first (another terminal): `ros2 launch orbbec_camera dabai.launch.py enable_ir:=false`. The package
 is `orbbec_camera`, not `astra_camera`. `enable_ir:=false` is needed: with the IR stream on, the colour stream sends no
-frames over the robot's USB 2.0 port. The `[ERROR] Failed to set 2035` line is harmless. Without the camera the robot
-runs on the lidar alone and cannot see low obstacles (the terminal says `camera off` / `no floor fit`).
+frames over the robot's USB 2.0 port. The `[ERROR] Failed to set 2035` line is harmless. Without depth images
+the program does not start (21 Dec 2026); `--allow-no-camera` overrides that, only for a floor without low obstacles.
 
 ```
-python3 ros2_main.py --max-speed 0.15 --max-time 180 --record
+python3 ros2_main.py --max-speed 0.15 --max-time 300 --record
 ```
 The robot stands still for 5 s (gyro calibration), then explores, then drives back to where it started and stops.
 Watch it; Ctrl+C or the app stops it. `--record` also saves the raw lidar, odometry and IMU (`runs/<id>/bag/`, with
 `ros2 bag record`) so a problem can be replayed on the PC.
 
-**If it gets stuck:** when the robot has not moved 0.25 m for 10 s it prints `[RECOVERY]` lines and climbs a ladder:
-(1) forget lidar marks within 1 m in front of it and all failed targets, keep the floor it drove over free, replan;
-(2) turn once round to look again; (3) drive back to the start along its own path. Floor the robot has driven over is
-always passable for the planner. `summary.json` has `longest_stall_s` and `recoveries`.
+**If it gets stuck:** after 1.2 s of refused motion it prints `[MANOEUVRE]` with the moves it will make (turn / drive,
+also backwards). `[BUMP]` means it pushed against something without moving and now backs away. Only after 10 s without
+progress the older ladder follows (`[RECOVERY]`: forget nearby marks, turn once round, go back along the path).
+`summary.json` has `longest_stall_s`, `manoeuvres`, `manoeuvres_failed`, `bumps` and `covered_m2`.
 
 **Robot screen:** in another terminal on the robot, `DISPLAY=:0 xdg-open http://localhost:8080` opens the live page on
 the robot's own screen (a Firefox `glxtest` warning is harmless).

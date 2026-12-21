@@ -59,6 +59,54 @@ if njit is not None:
 else:
     _raycast_kernel = None
 
+
+def _raycast_lidar(L, pts, rx, ry, rgx, rgy, x_min, y_min, res, l_free, l_occ, l_min, l_max, thresh_occ, min_r):
+    """One 2D lidar scan (LIMO): cells hit in this scan become more occupied, every other cell a ray passes becomes more
+    free, occupied ones at half rate. _raycast_kernel stops a ray at an occupied cell and never clears it: right for a
+    camera looking over low walls, but with the lidar everybody who walked past stayed in the map for ever."""
+    h, w = L.shape
+    seen = np.zeros((h, w), np.uint8)          # 1 = passed, 2 = hit in this scan
+    ends = np.full((pts.shape[0], 2), -1, np.int32)
+    for i in range(pts.shape[0]):
+        if math.hypot(pts[i, 0] - rx, pts[i, 1] - ry) < min_r:
+            continue
+        ends[i, 0] = int(math.floor((pts[i, 0] - x_min) / res))
+        ends[i, 1] = int(math.floor((pts[i, 1] - y_min) / res))
+        if 0 <= ends[i, 0] < w and 0 <= ends[i, 1] < h:
+            seen[ends[i, 1], ends[i, 0]] = 2
+    n = 0
+    for i in range(pts.shape[0]):
+        ex, ey = ends[i, 0], ends[i, 1]
+        if ex == -1 and ey == -1:
+            continue
+        x, y = rgx, rgy
+        dx, dy = abs(ex - x), abs(ey - y)
+        sx = 1 if x < ex else -1
+        sy = 1 if y < ey else -1
+        err = dx - dy
+        while 0 <= x < w and 0 <= y < h and not (x == ex and y == ey):
+            if seen[y, x] == 0:
+                seen[y, x] = 1
+                n += 1
+                L[y, x] = max(l_min, L[y, x] + (l_free if L[y, x] < thresh_occ else l_free * np.float32(0.5)))
+            e2 = 2 * err
+            if e2 > -dy:
+                err -= dy
+                x += sx
+            if e2 < dx:
+                err += dx
+                y += sy
+    for y in range(h):
+        for x in range(w):
+            if seen[y, x] == 2:
+                L[y, x] = min(l_max, L[y, x] + l_occ)
+                n += 1
+    return n
+
+
+if njit is not None:
+    _raycast_lidar = njit(cache=True)(_raycast_lidar)
+
 def bresenham_line(x1, y1, x2, y2):
     dx = abs(x2 - x1)
     dy = abs(y2 - y1)
@@ -89,6 +137,7 @@ class BayesianOccupancyGrid:
         self.y_min = y_min
         self.y_max = y_max
         self.res = resolution
+        self.lidar = False   # True (ros2_main.py): scans are complete 2D lidar scans, see _raycast_lidar
         self.width = int((x_max - x_min) / resolution) + 1
         self.height = int((y_max - y_min) / resolution) + 1
         
@@ -154,6 +203,10 @@ class BayesianOccupancyGrid:
             cells_updated += 1
 
         pts = points_world[::sample_rate]
+        if self.lidar:
+            return cells_updated + _raycast_lidar(
+                L, np.ascontiguousarray(pts[:, :2], dtype=np.float64), float(rx), float(ry), rgx, rgy, x_min, y_min, res,
+                l_free, l_occ, l_min, l_max, thresh_occ, 0.12)
         if _raycast_kernel is not None and L.dtype == np.float32 and getattr(pts, "dtype", None) == np.float64:
             f32 = np.float32
             return cells_updated + _raycast_kernel(L, np.ascontiguousarray(pts), float(rx), float(ry), rgx, rgy,

@@ -658,4 +658,23 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Next: robot re-test (check `[CAMERA] floor plane fitted:` prints instead of `REJECTED`, verify entering rooms & no orange
   floor sealing). After robot data, address pinned `r=0.14 m` close-range trap / rear-backup (`163000`) + O2/O4.
 
+## 2026-12-21 - LIMO: motion, SLAM, camera and exploration rebuilt after the freeze of run 111233
 
+- Goal: owner's takeover request: explore every room autonomously without touching anything, no freezing, no repeated
+  areas, end at the start. Evidence and tables: `docs/results/limo_rebuild_2026-12-21.md`.
+- Root causes, from the raw bag of `runs/limo_20261221_111233` and 22 other recordings: escape rules that undid each other
+  (turn direction swapped every 0.45 s); a planner and a safety check that disagreed; a wrong floor plane accepted since
+  `1e58a0c`; ICP accepting 12-48 % of scans; people never cleared from the lidar map; "seen" taken for "covered".
+- Added: `core/local_motion.py` (safety check, manoeuvre planner, bump detection), `core/scan_map.py`,
+  `agents/coverage_agent.py`, `evaluation/limo_sim.py` + `evaluation/worlds/lab.npz`, `evaluation/limo_results.py`,
+  `tests/test_limo_motion.py`. Removed from `core/limo.py` / `ros2_main.py`: turn-away, edging, capped reverse,
+  look-and-go. 17 tests of those rules (one of them required the wrong floor plane) are replaced by 13 tests of the outcome.
+- New behaviour of `ros2_main.py`: does not start without depth images (`--allow-no-camera` overrides); saves raw depth
+  frames with the snapshots; compiles everything before driving.
+- Simulator path (`main_agentic.py`) unchanged: every new behaviour is off by default.
+- Checks: 140 tests pass; simulation without people 70/70 runs without a touch (normal and hard mode); ROS 2 Foxy /
+  Python 3.8 rehearsal: 0 collisions in open, doors, trapin, 6 in clutter (at the walking person).
+- Correction of a mistake found on the way: the first comparison of coverage radii was invalid (the wide pass ended at
+  t = 0); fixed and repeated.
+- **Not verified on the robot yet.**
+- Next: robot runs S1-S6 (`HANDOFF_ANTIGRAVITY.md` section 7), then the results table.

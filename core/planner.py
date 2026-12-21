@@ -113,6 +113,8 @@ NARROW_GAPS = False          # main_agentic --narrow-gaps; off keeps scene-1 res
 GRADED_COST = False          # LIMO (ros2_main.py): lethal at LETHAL_CLEARANCE_CELLS, soft cost out to SOFT_CLEARANCE_M
 SOFT_CLEARANCE_M = 0.35      # center-to-center distance (~0.30 m clearance from occupied cells)
 SOFT_COST_WEIGHT = 4.0       # additive penalty factor at lethal edge, decaying linearly to 0 at SOFT_CLEARANCE_M
+LOW_MARKS = None             # LIMO: (cells only the depth camera sees as obstacles, the same with the floor they hide)
+LOW_CLEARANCE_CELLS = 4      # 0.20 m, a turning radius, around the first: the lidar gives no warning beside them
 PASSABLE = None              # bool grid of floor the robot's body has driven over (LIMO, ros2_main.py): passable even
                              # inside the clearance margin, unless now truly occupied. None in the simulator.
 
@@ -133,6 +135,9 @@ def graded_masks(grid, occ, start=None, clearance_cells: int = CLEARANCE_CELLS):
     lethal = LETHAL_CLEARANCE_CELLS if GRADED_COST else clearance_cells
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(lethal))
     inflated = cv2.dilate(occ, kernel, iterations=1)
+    if GRADED_COST and LOW_MARKS is not None and LOW_MARKS[0].shape == occ.shape:
+        for marks, cells in zip(LOW_MARKS, (LOW_CLEARANCE_CELLS, lethal)):
+            inflated |= cv2.dilate(marks.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells)))
     if start is not None:
         clear_margin_near(inflated, occ, *start)
     open_driven(inflated, occ)

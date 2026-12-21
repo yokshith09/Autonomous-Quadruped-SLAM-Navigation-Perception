@@ -50,6 +50,10 @@ starting long runs.
 
 Robot port (branch `limo-ros2` only): tasks L1-L11 in `LIMO_ROS2_PORT.md`. Done 2026-12-11: L3-L7 (adapter, safety, lidar perception, locomotion, profile) and L10, rehearsed on a mock robot. Next: L1-L2 on the real robot (`LIMO_RUNBOOK.md` steps 1-5), then L6 live, L8, L9, L11.
 
+LIMO robot, 21 Dec 2026: O1-O5, O7 and O8 of `HANDOFF_ANTIGRAVITY.md` are addressed in code and in simulation, O6 (people)
+partly. Open: **[owner]** robot runs S1-S6 with tape measurements, then the before/after table with
+`python -m evaluation.limo_results runs/<id> ...`.
+
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 
 ## Not implemented (course pipeline stages outside this repo's scope so far)

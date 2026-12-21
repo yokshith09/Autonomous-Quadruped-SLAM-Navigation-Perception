@@ -112,3 +112,12 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   (30-40 min simulated, ~50 min wall) need the simulator to stay up (it once stopped after rescue run 18).
 - Do not `taskkill` all Python processes (kills unrelated work).
 - PyMuPDF Story: no `page-break-before` CSS (infinite loop); content can be dropped at a page break inside a table.
+
+## 10. LIMO Pro (branch `limo-ros2-robot`, 2026-12-21)
+
+- The version of 21 Dec has only been tested in simulation and on recorded data; robot runs are pending.
+- People who do not give way are still touched in simulation (0-5 per 300 s run).
+- Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
+- Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
+- `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).
+- "Back at the start" is the robot's own estimate; measure it with a tape.
