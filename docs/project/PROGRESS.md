@@ -751,3 +751,17 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Fix: the time rule no longer drops the current target; only new candidates are checked. The return-home rule is
   separate and unchanged. Test `test_the_target_is_kept_while_the_time_left_shrinks`; 152 tests pass. Not yet run on
   the robot.
+
+### 2026-12-22 18:00 - follow a longer way round to a room
+
+- Run 154200, 39-56 s: 3 m from the far room (-1.1, -6.4) the map closed the short way (east side). The planner found
+  a longer way round (25 -> 61 waypoints), which first leads back north. The "no progress in 20 s" rule counted only
+  getting closer than the best distance so far, so it gave the room up at 56 s. Run 151556 reached the same room
+  through the corridor at x = -0.6.
+- Fix (`coverage_agent.py`): when the way gets more than 1 m longer (`ROOM_DETOUR_M`) the 20 s clock starts again;
+  one room goal gets at most 120 s (`ROOM_GOAL_MAX_S`), so a way that keeps changing cannot hold it for ever. Test
+  `test_a_longer_way_round_to_a_room_is_followed_but_not_for_ever` fails without the reset; without the cap the room
+  is kept for ever. 153 tests pass.
+- Simulation (8 worlds x 4 runs, 0.25 m/s): batch TK (d7549c0, keep the current target) and RG (this fix) give the same
+  table as BK: touches doors 10 in 1 run, laboffice 2 in 1 run, all others 0; 32/32 back home. RG output is identical
+  to TK: no simulated world has the longer-way-round case. Robot run pending.

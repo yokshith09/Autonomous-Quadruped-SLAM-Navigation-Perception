@@ -261,6 +261,30 @@ def test_rooms_are_found_and_entered_to_the_middle():
     assert a.new_rooms == 0
 
 
+def test_a_longer_way_round_to_a_room_is_followed_but_not_for_ever():
+    # Run 154200, 39-56 s: 3 m from the far room the map closed the short way; the planner found a longer way round,
+    # which first leads away. "No progress in 20 s" gave the room up while the robot was following that way.
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent, ROOM_GOAL_MAX_S
+    g = two_rooms()
+    a = CoverageAgent(MessageBus(), grid_ref=g)
+    a.return_point, a.route_after = (0.0, 0.0), 0.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    a.select_frontier(1.0)
+    goal = a.room_goal
+    assert goal is not None
+    a.on_pose(PoseMsg(timestamp=12.0, x=-1.2, y=0.0, yaw=0.0))            # the way is now 1.2 m longer
+    a.select_frontier(12.0)
+    a.select_frontier(30.0)
+    assert a.room_goal == goal                                             # 29 s after the start, 18 s on the new way
+    t, k = 30.0, 0
+    while a.room_goal == goal and t < 2 * ROOM_GOAL_MAX_S:                 # the way keeps changing: closer, further...
+        t, k = t + 10.0, k + 1
+        a.on_pose(PoseMsg(timestamp=t, x=0.0 if k % 2 else -1.2, y=0.0, yaw=0.0))
+        a.select_frontier(t)
+    assert a.room_goal != goal and t <= ROOM_GOAL_MAX_S + 11.0             # ...but the room is given up in time
+
+
 def test_each_room_gets_a_share_of_the_time_left():
     from agents.bus import MessageBus, PoseMsg
     from agents.coverage_agent import CoverageAgent

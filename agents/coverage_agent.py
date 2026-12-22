@@ -36,6 +36,8 @@ ROOM_IN_M = 0.5          # driven this far well inside a room (or at its middle)
 DOOR_M = 0.95            # openings up to about this width separate rooms
 ROOM_DONE = 0.85         # a room is explored when this share of its floor is covered by the close pass
 ROOM_MIN_S = 25.0        # least time given to a room, s
+ROOM_GOAL_MAX_S = 120.0  # most time spent getting into one room before trying the others
+ROOM_DETOUR_M = 1.0      # the way to the room got this much longer: the map showed a longer way round
 ROOM_S_PER_M2 = 0.75     # x / speed: time a room needs per m2 of its floor (simulation, 4 x 3 m rooms: 86 % in 34-40 s at 0.25 m/s)
 LATTICE = 10             # cells (0.5 m) between candidate end points
 
@@ -311,9 +313,9 @@ class CoverageAgent(FrontierAgent):
                 return None
             elif np.isfinite(d):
                 self._closed_t = None
-                if d < self._room_best[0] - 0.2:
-                    self._room_best = (d, t)
-                if t - self._room_best[1] < 20.0:
+                if d < self._room_best[0] - 0.2 or d > self._room_best[0] + ROOM_DETOUR_M:     # closer, or a longer
+                    self._room_best = (d, t, self._room_best[2])    # way round: 20 s again (run 154200, 39-56 s)
+                if t - self._room_best[1] < 20.0 and t - self._room_best[2] < ROOM_GOAL_MAX_S:
                     return cell
             elif self._closed_t is None or t - self._closed_t < 3.0:
                 self.recheck = self._closed_t is None
@@ -355,7 +357,7 @@ class CoverageAgent(FrontierAgent):
                 best = (d, (int(xs[i]), int(ys[i])), wx, wy, area[r])
         if best is None:
             return None
-        self.room_goal, self._room_best, self._closed_t = (best[2], best[3]), (best[0], t), None
+        self.room_goal, self._room_best, self._closed_t = (best[2], best[3]), (best[0], t, t), None
         print(f"  [COVERAGE] entering the room at ({best[2]:.1f}, {best[3]:.1f}): {best[4]:.1f} m2 of its floor seen so far, "
               f"{self.new_rooms} room(s) not entered yet")
         return best[1]

@@ -129,6 +129,11 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - Room by room takes time: at 0.15 m/s five minutes are enough for one to three rooms of the lab, at 0.25 m/s for
   three. Use `--max-time 600` to explore all rooms (simulation: six rooms in 459-497 s at 0.25 m/s).
 - A room is found only when the lidar has looked through its door; a closed door hides it.
+- A room can be given up when the way to it is long and keeps changing. Run 154200 gave the far room up at 56 s
+  while following a longer way round (fixed 22 Dec evening: the 20 s progress clock restarts when the way gets more
+  than 1 m longer; at most 120 s per room). No simulated world has this case; not yet run on the robot.
+- Aisles of the hall between rows of cantilever chairs were not entered in runs 151556 and 154200: the chair tube
+  bases block them on the map. Whether the robot fits is not measured.
 - A low box (9 cm) seen from one side only can still be grazed at its unseen far corner (simulation: 1 of 4 runs of
   the `doors` world).
 - Five-star bases of office chairs and stools: the lidar sees only the centre post, the camera sees the black arms
