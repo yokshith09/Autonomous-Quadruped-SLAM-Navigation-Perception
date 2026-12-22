@@ -25,7 +25,9 @@ function g(i){return document.getElementById(i)}
 // The next picture is asked for only after the last one has arrived: a slow Wi-Fi then shows fewer pictures, not old ones.
 function load(i,u,ms){var e=g(i),n=function(){setTimeout(function(){e.src=u+'?'+Date.now()},ms)};e.onload=n;e.onerror=n;e.src=u}
 load('m','/map.png',1000);load('c','/camera.jpg',500);
-setInterval(function(){fetch('/status.json?'+Date.now()).then(r=>r.json()).then(j=>{g('s').innerHTML='';
+// A page left open from an earlier run reloads itself when a new run starts (an old layout stays otherwise).
+var run=null;
+setInterval(function(){fetch('/status.json?'+Date.now()).then(r=>r.json()).then(j=>{if(run===null)run=j.run;else if(j.run!==run)location.reload();g('s').innerHTML='';
  Object.keys(j).forEach(k=>{var b=document.createElement('b');b.textContent=k+': '+j[k];g('s').appendChild(b)})})
  .catch(e=>{g('s').textContent='robot program not running'})},1000);
 </script></body></html>"""

@@ -758,6 +758,7 @@ def main(argv=None):
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
     man, man_tries, man_wait, man_count, man_fail = None, 0, 0.0, 0, 0
     man_spots = []                     # (t, x, y) where manoeuvres started: three in one place mean the way is not there
+    gave_up = []                       # (t, x, y) where targets were given up: twice in one place, back off the way it came
     cam_warn_t = -1e9
     bump_odom, live_prev, man_back_until, last_wait, replan, started = None, False, -1.0, -1.0, False, False
     pose_hist = deque(maxlen=128)
@@ -928,6 +929,7 @@ def main(argv=None):
                         bus.publish("mission/event", MissionEventMsg(timestamp=t, event_type="ROBOT_STUCK",
                                                                      details={"x": pz.x, "y": pz.y}))
                         planning.current_path, planning.last_planned_goal = [], None
+                        gave_up.append((t, pz.x, pz.y))
                     elif moves and man_tries <= 5:
                         man_spots.append((t, pz.x, pz.y))
                         man_count += 1
@@ -940,6 +942,16 @@ def main(argv=None):
                         log_event(agent_log, t, "  [MANOEUVRE] no way towards this target from here: choosing another")
                         bus.publish("mission/event", MissionEventMsg(timestamp=t, event_type="ROBOT_STUCK",
                                                                      details={"x": pz.x, "y": pz.y}))
+                        gave_up.append((t, pz.x, pz.y))
+                    # Targets given up twice in one place: the next target leads out the same way (run 134742: 14 give-ups in
+                    # 120 s among office chairs). Back off along the way it came in, as the way home does, then explore again.
+                    gave_up = [q for q in gave_up if t - q[0] < 60.0 and math.hypot(q[1] - pz.x, q[2] - pz.y) < 1.0]
+                    if len(gave_up) >= 2 and not frontier.temp_return and not getattr(frontier, "force_return", False):
+                        gave_up, man = [], None
+                        frontier.temp_return = True
+                        retreat = (pz.x, pz.y, t)
+                        log_event(agent_log, t, "  [RECOVERY] targets given up twice here: backing off along the way it came for "
+                                  "up to 20 s, then exploring again")
                 if live and not started:
                     started = True
                     ahead = local_motion.straight_start(robot.near_points())

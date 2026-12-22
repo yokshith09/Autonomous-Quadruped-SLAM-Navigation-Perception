@@ -122,6 +122,17 @@ def test_bump_is_noticed_and_the_same_push_refused():
     assert not any(free.step(0.05 * i, 0.15, 0.0, 0.0070, 0.0, 0.05, (0.0, 0.0, 0.0)) for i in range(100))
 
 
+def test_a_curve_that_does_not_turn_is_a_bump():
+    # Run 134742: driving on at 0.15 m/s, told to turn right at 0.45 rad/s, the body did not turn (a chair base below
+    # the lidar held a wheel). A curve that turns at 80 % of the command (motor lag, slip) is no bump.
+    held = lm.BumpSensor()
+    hits = [held.step(0.05 * i, 0.15, -0.45, 0.0075, 0.0, 0.05, (0.0, 0.0, 0.0)) for i in range(30)]
+    assert any(hits) and 0.9 <= 0.05 * hits.index(True) <= 1.2
+    assert lm.safe_cmd(np.array(held.points)[:, :2], 0.15, -0.45, 0.006) != (0.15, -0.45)
+    free = lm.BumpSensor()
+    assert not any(free.step(0.05 * i, 0.15, -0.45, 0.0075, -0.8 * 0.45 * 0.05, 0.05, (0.0, 0.0, 0.0)) for i in range(200))
+
+
 def room_scan(x, y, yaw, rng):
     a = np.radians(np.linspace(-110, 110, 247))
     c, s = np.cos(a + yaw), np.sin(a + yaw)
@@ -266,6 +277,22 @@ def test_each_room_gets_a_share_of_the_time_left():
     assert 25.0 <= share <= 100.0
     a.select_frontier(2.0 + share + 1.0)                                   # time share used: on to the next room
     assert a.sweep is None and a.swept[-1][3] > share and a.swept[-1][2] < 0.85
+
+
+def test_no_target_further_than_the_time_left_allows():
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent
+    g = two_rooms()
+    a = CoverageAgent(MessageBus(), grid_ref=g)
+    a.return_point, a.route_after, a.time_left = (0.0, 0.0), 0.0, 1.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    a.select_frontier(1.0)
+    for _ in range(3):
+        a.select_frontier(1.5)
+    if a.target is not None:                                               # only what is reached in 15 s
+        tx, ty = g.grid_to_world(*a.target)
+        assert math.hypot(tx, ty) <= 15.0 * a.speed + 0.5
+    assert a.room_goal is None or math.hypot(*a.room_goal) <= 15.0 * a.speed + 0.5
 
 
 def test_flying_pixels_at_an_edge_are_dropped():

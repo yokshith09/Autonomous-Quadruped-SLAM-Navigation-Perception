@@ -59,6 +59,8 @@ partly. Open: **[owner]** robot runs S1-S6 with tape measurements, then the befo
 22 Dec 2026 (afternoon): robot runs 110958 / 112426 of `676b07b` evaluated (rover pushed, rooms left at once, slow ssh =
 Wi-Fi); room by room, small-thing margin and live page corrected, section 8-9 of the same file. Open: **[owner]** robot
 runs of this version: 0.25 m/s with `--max-time 600` (all rooms), then 0.25 m/s with 300 s; tape the end position.
+22 Dec 2026 (evening): runs 134742 / 135921 of `e2a5d01` evaluated (section 10). Open: chair star bases (not solved);
+**[owner]** robot run of the held-curve / back-off version.
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 

@@ -62,6 +62,18 @@ class World:
         hx, hy = (x + 0.10, y) if along_x else (x, y + 0.10)
         self.box(hx - 0.035, hy - 0.035, hx + 0.035, hy + 0.035)
 
+    def office_chair(self, x, y, turn=0.0):
+        """A five-star office chair as in robot run limo_20261222_134742 (snapshots 0059, 0063): a centre post the lidar
+        sees, five low black arms of 0.30 m that only the camera sees, and a wheel at each end that no sensor sees."""
+        self.box(x - 0.03, y - 0.03, x + 0.03, y + 0.03)
+        for k in range(5):
+            a = turn + 2 * math.pi * k / 5
+            for r in np.arange(0.04, 0.27, R / 2):
+                self.box(x + r * math.cos(a) - 0.015, y + r * math.sin(a) - 0.015, x + r * math.cos(a) + 0.015,
+                         y + r * math.sin(a) + 0.015, LOW)
+            ex, ey = x + 0.28 * math.cos(a), y + 0.28 * math.sin(a)
+            self.box(ex - 0.025, ey - 0.025, ex + 0.025, ey + 0.025, UNSEEN)
+
     def chair(self, x, y, s=0.45):
         for dx in (0, s):
             for dy in (0, s):
@@ -83,6 +95,9 @@ def world(name, rng):
         if name == "labrover":                            # the parked rover of run 112426, and a second one in the hall
             w.rover(-0.27, -7.42)
             w.rover(-2.0, -3.0, along_x=False)
+        if name == "laboffice":                           # office chairs where run limo_20261222_134742 met them
+            for k, (cx, cy) in enumerate(((3.3, 5.6), (4.6, 5.9), (2.6, 4.2), (4.5, 3.4), (3.9, -1.2), (4.4, -2.8))):
+                w.office_chair(cx, cy, turn=0.4 * k)
         if name == "labchairs":                           # rows of chairs as in the photos of run limo_20261221_111233
             for i in range(3):
                 for j in range(4):

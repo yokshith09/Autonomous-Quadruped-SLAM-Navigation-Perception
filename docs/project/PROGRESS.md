@@ -708,3 +708,16 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Found in simulation: the scan matcher had its own 10 m window (robot lost 9.5 m from the start); fixed.
 - Checks: 148 tests; simulation and rehearsal in `docs/results/limo_rebuild_2026-12-21.md` section 9.
 - **This version has not run on the robot yet.** Next: robot runs at 0.25 m/s with `--max-time 600`.
+
+## 2026-12-22 (evening) - LIMO: robot runs of e2a5d01; held curves; stuck twice -> back off; time-aware targets
+
+- Robot runs `limo_20261222_134742` (600 s, back at the start, chair bases touched in two rooms, 14 give-ups in one room)
+  and `_135921` (300 s, back at the start, nothing within 10 cm, third room skipped).
+- Causes from bags and depth snapshots: office-chair and stool star bases below the lidar and black for the camera held
+  15 curves; the margins of 22 Dec did not decide the stuck room (replay with and without: same); after give-ups the next
+  target led out the same way; a 15.6 m target was chosen with about 40 s left.
+- Changed: `core/local_motion.py` (held curve = bump), `ros2_main.py` (two give-ups in one place -> back off the way it came),
+  `agents/coverage_agent.py` (give-up blocks 1.5 m; no target or room beyond the time left), `core/live_view.py` (page reloads
+  on a new run), `evaluation/limo_sim.py` (office chair, `laboffice`).
+- Checks: 150 tests; held-curve replay on 25 robot bags; simulation table in the results file section 10. Office-chair
+  touches are not solved (same in both versions). **Not run on the robot yet.**

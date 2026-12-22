@@ -158,7 +158,7 @@ class CoverageAgent(FrontierAgent):
         cells = [int(r / grid_ref.res) for r in COVER_R]
         self._fine = [_rays(r, 8 * r) for r in cells]            # to mark floor covered
         self._coarse = [_rays(r, 2 * r) for r in cells]          # to compare routes
-        self.bad = []                           # (x, y, time) of targets that could not be reached
+        self.bad = []                           # (x, y, time, radius) of targets that could not be reached
         self.target = None                      # (gx, gy)
         self._best = (float("inf"), 0.0)        # least route cost to the target so far, and when
         self._home_t = None
@@ -171,7 +171,9 @@ class CoverageAgent(FrontierAgent):
 
     def on_mission_event(self, e):
         if e.event_type in ("PATH_UNREACHABLE", "ROBOT_STUCK") and self.target is not None:
-            self.bad.append((*self.grid.grid_to_world(*self.target), e.timestamp))
+            # Stuck on the way: the targets next to it lead the same way (run 134742 chose targets 0.5 m apart, 14 times)
+            r = 1.5 if e.event_type == "ROBOT_STUCK" else 0.5
+            self.bad.append((*self.grid.grid_to_world(*self.target), e.timestamp, r))
             self.target = self.room_goal = None
 
     def on_pose(self, pose_msg):
@@ -236,8 +238,8 @@ class CoverageAgent(FrontierAgent):
         self.bad = [b for b in self.bad if t - b[2] < 60.0]
         if self.bad:
             wx, wy = g.grid_to_world(cand[:, 0], cand[:, 1])
-            for bx, by, _ in self.bad:
-                m = np.hypot(wx - bx, wy - by) < 0.5
+            for bx, by, _, br in self.bad:
+                m = np.hypot(wx - bx, wy - by) < br
                 blocked[cand[m, 1], cand[m, 0]] = 1
         swept = self._sweep_room(t, p, dist, occ, cand, sx, sy, blocked) if t >= self.route_after else None
         if swept is not None:
@@ -251,6 +253,8 @@ class CoverageAgent(FrontierAgent):
         s = _routes(dist, occ, self.passes[self.level], cand, self._coarse[self.level], sx, sy, p.yaw, g.res, self.speed, blocked,
                     TURN_RAD_S, TURN_EXTRA_S, START_S, 8)
         s[s[:, 1] * g.res ** 2 < np.maximum(MIN_GAIN_M2, MIN_GAIN_PER_M * s[:, 2]), 0] = 0.0
+        if self.time_left is not None:          # out of reach before the way home must start (run 135921: 15.6 m with
+            s[s[:, 2] / self.speed > max(15.0, self.time_left), 0] = 0.0      # about 40 s left, a room 2.6 m away skipped)
         self.covered_m2 = float(np.count_nonzero(self.passes[-1])) * g.res ** 2
         k = int(np.argmax(s[:, 0])) if len(s) else 0
         if len(s) == 0 or s[k, 0] <= 0.0:
@@ -279,7 +283,7 @@ class CoverageAgent(FrontierAgent):
             if d_t < self._best[0] - 0.2:
                 self._best = (d_t, t)
             if t - self._best[1] > 20.0:
-                self.bad.append((tx, ty, t))
+                self.bad.append((tx, ty, t, 0.5))
                 self.target = None
             elif math.hypot(tx - p.x, ty - p.y) > 0.6 and s[0, 0] > 0.0 and s[k, 0] < SWITCH_GAIN * s[0, 0]:
                 return self._publish(t, self.target)
@@ -315,7 +319,7 @@ class CoverageAgent(FrontierAgent):
             if self.room_goal is not None:           # no way there any more, or no progress: try the others first
                 print(f"  [COVERAGE] room at ({x:.1f}, {y:.1f}) given up for now: " +
                       ("no progress" if np.isfinite(d) else "the way is closed on the map"))
-                self.bad.append((x, y, t))
+                self.bad.append((x, y, t, 0.5))
                 self.room_goal = self._closed_t = None
         room, inner = self._rooms(t)
         n = int(room.max()) + 1
@@ -339,9 +343,11 @@ class CoverageAgent(FrontierAgent):
             m[ys - y0, xs - x0] = 1
             i = int(np.argmax(cv2.distanceTransform(m, cv2.DIST_L2, 5)[ys - y0, xs - x0]))      # the widest place
             wx, wy = g.grid_to_world(int(xs[i]), int(ys[i]))
-            if any(math.hypot(wx - bx, wy - by) < 0.8 for bx, by, _ in self.bad):
+            if any(math.hypot(wx - bx, wy - by) < 0.8 for bx, by, *_ in self.bad):
                 continue
             d = float(dist[ys[i], xs[i]])
+            if self.time_left is not None and d / self.speed > max(15.0, self.time_left):
+                continue                             # cannot be reached before the way home must start
             if best is None or d < best[0]:
                 best = (d, (int(xs[i]), int(ys[i])), wx, wy, area[r])
         if best is None:

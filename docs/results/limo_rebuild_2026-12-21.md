@@ -208,3 +208,37 @@ only (its far corner, which the camera never saw). Each room entered was covered
 ROS 2 Foxy / Python 3.8 rehearsal of the final code: open, doors 0 collisions, back at the start; clutter 2 contacts on
 the walking person's line; trapin 0 collisions, back at the start in 2 of 3 runs (once out of time while turning beside a
 wall).
+
+## 10. Robot runs of commit e2a5d01 (22 Dec 2026, lab, 0.25 m/s)
+
+| Run | Time limit | End | Driven m | Rooms entered | Scan points within 3 cm of the body | Turns held (bag) | Longest stall s |
+|---|---|---|---|---|---|---|---|
+| limo_20261222_134742 | 600 s | back at the start at 575 s, 0.01 m (own estimate) | 73.3 | 4 (one counted as hall) | 37 scans, two moments (92 s, 250 s) | 15 | 46.8 |
+| limo_20261222_135921 | 300 s | back at the start at 290 s, 0.05 m (own estimate) | 51.0 | 2 (one counted as hall); third given up | 0 (nearest 0.10 m) | 0 | 13.2 |
+
+Owner's observations: run 1 touched chair legs in two rooms; in one room it went to and fro between two chairs with
+space to pass; run 2 covered the second room only partly and skipped the third. The robot screen showed only the map.
+
+What the recordings show:
+
+| Observation | Evidence | Correction |
+|---|---|---|
+| Chair legs touched | Run 1: 15 curves of at least 1.5 s in which the wheels and the gyro turned less than 30 % of the command (88-91 s: -57 deg commanded, +1 deg turned). Snapshots 0016, 0021, 0036, 0059: black five-star bases of office chairs and stools next to the robot; their arms are below the lidar and give the depth camera few points. After the command stopped, the held turn was released (-19 deg and +63 deg with no command) | `BumpSensor` also stops a curve that does not turn for 1 s: the corner is kept as an obstacle and the robot backs away. Replayed on the bags: 16 stops in run 1 at the held curves (the first at 89.7 s, 1.2 s after that curve began), 0 in runs 110958, 112426, 135921; on 21 older runs 6 stops, at least 2 of them at real contacts |
+| To and fro between chairs | Run 1, 391-523 s at (4.1, 5.2): 14 times "three manoeuvres here: another target", each new target 0.5 m from the last, 14 m away, all leaving the room the same way. Scan clearance 0.25-0.36 m; depth snapshots rebuilt into the camera map put chair arms 0-0.09 m from the body. Safety check replayed with and without the 5 cm of 22 Dec: same result | Twice given up in one place within 60 s: back off along the way it came for up to 20 s, then explore again; a given-up target blocks 1.5 m around it (was 0.5 m) |
+| Third room skipped (run 2) | 217-226 s: room at (1.1, 2.4), 2.6 m away, given up after manoeuvres; the next target was 15.6 m away with about 40 s left before the way home | Targets and rooms further than the time left allows (at the speed used) are not chosen |
+| Only the map on the robot screen | Likely (not checked on the robot): a page left open from before the update keeps its old layout (camera below the map, out of view) | The page reloads itself when a new run starts. Press F5 once on the robot screen |
+| Room 2 partly covered (run 2) | 25 s share at 192 s of a 300 s run (time left shared with two more rooms) | None: a time limit. 600 s covers the rooms |
+
+Simulation, hard mode, 0.25 m/s, 300 s, 4 runs each, same simulator file for both versions. `laboffice` = the lab with
+six five-star office chairs (centre post seen by the lidar, low arms by the camera only, wheels by neither):
+
+| World | e2a5d01 touches (runs) | this version touches (runs) | Rooms entered, e2a5d01 | Rooms entered, this version | Longest stall s, e2a5d01 / this |
+|---|---|---|---|---|---|
+| lab | 0 (0) | 0 (0) | 01111 10111 10111 10111 | 01111 11111 10111 11111 | 8 / 11 |
+| labchairs | 0 (0) | 0 (0) | 11111 10111 11111 10111 | 01111 10111 11111 11111 | 8 / 16 |
+| laboffice | 34 (2) | 34 (2) | 01111 11111 00001 11111 | 01111 10111 00001 10111 | 255 / 255 |
+| rooms6 | 0 (0) | 0 (0) | 1111100 (all 4) | 1111100 (all 4) | 8 / 9 |
+
+The office-chair touches are the same in both versions: the first comes at 42-44 s, curving past a chair whose wheel no
+sensor sees, before anything changed here acts. **Not solved.** In the simulator a body that overlaps an obstacle can
+never move again (the 255 s); the robot can back out. The held-curve stop shortens the push on the robot (replay above).

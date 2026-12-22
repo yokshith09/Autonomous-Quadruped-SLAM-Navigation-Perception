@@ -131,6 +131,9 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - A room is found only when the lidar has looked through its door; a closed door hides it.
 - A low box (9 cm) seen from one side only can still be grazed at its unseen far corner (simulation: 1 of 4 runs of
   the `doors` world).
+- Five-star bases of office chairs and stools: the lidar sees only the centre post, the camera sees the black arms
+  poorly and the wheels not at all. Robot run 134742 touched them in two rooms; simulation `laboffice` touches them in
+  2 of 4 runs with every version. A held curve or push is now stopped after about 1 s and backed away from.
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).

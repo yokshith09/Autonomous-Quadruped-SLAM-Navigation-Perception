@@ -323,17 +323,31 @@ class MovingObstacles:
 class BumpSensor:
     """The LIMO has no bumper: a command that moves neither wheels nor gyro for HOLD_S means the body is against
     something no sensor saw. The touched side is kept as obstacle points (world frame) for KEEP_S, so the safety check
-    refuses the same push again and the manoeuvre planner backs away from it."""
-    HOLD_S, KEEP_S = 0.8, 30.0
+    refuses the same push again and the manoeuvre planner backs away from it.
+    A curve whose turn does not happen for TURN_S (wheels and gyro under a third of the command) is held too: robot run
+    limo_20261222_134742 had 15 such curves among office chairs, whose star bases are below the lidar and black for the
+    camera; 0 in runs 110958, 112426, 135921."""
+    HOLD_S, KEEP_S, TURN_S = 0.8, 30.0, 1.0
 
     def __init__(self):
         self.points = []                     # (x, y, time)
         self.count = 0
         self._t0 = None
+        self._turns = []                     # (time, commanded rad, measured rad) of the curve going on
 
     def step(self, t, v, w, moved_m, turned_rad, dt, pose):
         """v, w: command sent; moved_m, turned_rad: measured since the last call. -> True when a bump is found."""
         self.points = [p for p in self.points if t - p[2] < self.KEEP_S]
+        if abs(v) > 0.04 and abs(w) > 0.25:
+            self._turns = [q for q in self._turns if t - q[0] < self.TURN_S] + [(t, w * dt, turned_rad)]
+            cmd, got = sum(q[1] for q in self._turns), sum(q[2] for q in self._turns)
+            if t - self._turns[0][0] >= self.TURN_S - 1.5 * dt and abs(cmd) > 0.3 and got * cmd < 0.3 * cmd * cmd:
+                self._turns, self._t0 = [], None
+                self.count += 1
+                self._touched(w, pose, t, curve=True)
+                return True
+        else:
+            self._turns = []
         pushing = (abs(v) > 0.04 and abs(moved_m) < 0.15 * abs(v) * dt
                    or abs(v) <= 0.04 and abs(w) > 0.2 and abs(turned_rad) < 0.10 * abs(w) * dt)
         if not pushing:
@@ -344,7 +358,11 @@ class BumpSensor:
             return False
         self._t0 = None
         self.count += 1
-        if abs(v) > 0.04:
+        self._touched(w, pose, t, curve=False, v=v)
+        return True
+
+    def _touched(self, w, pose, t, curve, v=0.0):
+        if not curve and abs(v) > 0.04:
             s = math.copysign(1.0, v)
             local = [(s * (HL + 0.01), y) for y in (-0.08, 0.0, 0.08)]
         else:                                # turning left pushes the left side in front and the right side behind
@@ -352,7 +370,6 @@ class BumpSensor:
             local = [(0.13, s * (HW + 0.01)), (-0.13, -s * (HW + 0.01))]
         c, q = math.cos(pose[2]), math.sin(pose[2])
         self.points += [(pose[0] + c * x - q * y, pose[1] + q * x + c * y, t) for x, y in local]
-        return True
 
 
 class Manoeuvre:
