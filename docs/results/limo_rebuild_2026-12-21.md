@@ -267,3 +267,30 @@ Simulation with the rule (black wheels give no depth), hard mode, 0.25 m/s, 300 
 | halfdoor, side_doors, legs | 0 | all | 12/12 | 20 |
 | people | 0 | 111 (all 4) | 3/4 | 20 |
 | trap | 0 | 1 (all 4) | 3/4 | 15 |
+
+## 11. Robot run of commit 460a112 (22 Dec 2026, lab, 0.25 m/s, 600 s): limo_20261222_151556
+
+Held-curve stop and stuck-twice back-off, without the thin-arm camera rule. Compared with run 134742 (e2a5d01, 600 s):
+
+| | 134742 (e2a5d01) | 151556 (460a112) |
+|---|---|---|
+| End | back at the start at 575 s, 0.01 m (own estimate) | back at the start at 593 s, 0.05 m (own estimate) |
+| Driven m | 73.3 | 100.9 |
+| Floor covered m2 (of mapped free) | 47.3 (of 129.8) | 71.3 (of 137.0) |
+| Rooms entered (incl. counted as hall) | 4 | 5 (the far room at (-0.8, -7.3), given up in all earlier runs, and a new room at (-4.4, 5.8)) |
+| Safety stops | 1151 | 263 |
+| Manoeuvres | 55 | 22 |
+| "three manoeuvres here" give-ups | 22 | 0 |
+| Held curves (bag, 1.5 s, under 30 %) | 15 | 5 |
+| Bumps stopped by the program | 0 | 5 |
+| Moments with a scan point at the body outline | 2 | 2 (142-144 s, 241-243 s) |
+| Longest stall s | 46.8 | 19.1 |
+
+Owner's observations: touched chair legs and turned back; went into a room not explored before; went into a narrow gap
+between a chair leg and a table leg, turned round and came out; explored one of four narrow aisles (another looked
+blocked). The program aborted at exit after saving ("terminate called without an active exception").
+
+From the recording: both touches came 1-3 s after a held curve was stopped, because the next manoeuvre drove on forward
+(141.4 s: drive +0.20 m; 238.5 s: drive +0.10 m). Corrected in 5903915: after a bump the robot first backs 10 cm straight.
+The aisles are the white (seen, not driven) area of `map.png`; at 458-493 s the robot tried their entrance near
+(-5.0, 0.3) with manoeuvres and turned away. The exit abort is corrected in 389e907 (live page server stopped first).

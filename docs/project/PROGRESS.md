@@ -729,3 +729,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Simulator: black wheels give no depth (was: floor seen through them).
 - Checks: 151 tests; real depth snapshots of 3 robot runs (no doorway closed); simulation 11 worlds x 4 runs: office
   chairs 2 touches in 1 run (was 51 in 3), other worlds 0 except the known 9 cm box. **Not run on the robot yet.**
+
+## 2026-12-22 (late) - LIMO: robot run 151556 of 460a112; back out after a bump; clean exit
+
+- Run `limo_20261222_151556` (600 s): 5 rooms, 71.3 m2 covered (run 134742: 4 rooms, 47.3 m2), safety stops 263 (1151),
+  no "three manoeuvres" give-ups (22), 5 bumps stopped; two touches, each 1-3 s after a bump, while driving on forward.
+- 5903915: after a bump, back 10 cm straight first. 389e907: live page server stopped before ROS shuts down (exit abort).
+- Results file section 11. Open: aisles in the hall not entered (one of four); robot run of 2dd2e9a + 5903915 + 389e907.
