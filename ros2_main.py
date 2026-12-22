@@ -709,10 +709,11 @@ def main(argv=None):
     snaps = []
     status = {"run": run_id, "state": "starting"}
     info_lines = []
+    view = None
     if args.view_port:
         from core import live_view
         try:
-            live_view.start(args.view_port, lambda: map_image(agents, rows, depth, info_lines),
+            view = live_view.start(args.view_port, lambda: map_image(agents, rows, depth, info_lines),
                             lambda: getattr(io, "camera", None), lambda: status)
             print(f"  Live map: http://<robot-ip>:{args.view_port}  (robot IP: hostname -I)")
         except OSError as e:
@@ -1114,6 +1115,8 @@ def main(argv=None):
                                                              "longest_stall_s", "recoveries",
                                                              "loop_ms_p95", "agent_errors")}))
         finally:
+            if view is not None:
+                live_view.stop(view)
             io.destroy_node()
             rclpy.shutdown()
     return 0

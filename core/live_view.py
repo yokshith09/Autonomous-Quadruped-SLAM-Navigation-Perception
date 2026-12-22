@@ -51,8 +51,19 @@ def image_to_bgr(msg):
 
 
 class _Server(ThreadingMixIn, HTTPServer):
-    daemon_threads = True
+    # Requests are waited for at server_close(): a request thread killed at exit while OpenCV encodes a picture aborted
+    # the program after its results were saved (robot run limo_20261222_151556: "terminate called without an active
+    # exception", core dumped).
+    daemon_threads = False
+    block_on_close = True
     allow_reuse_address = True
+
+
+def stop(srv):
+    """Stop serving and wait for the requests in progress (each takes a few ms)."""
+    if srv is not None:
+        srv.shutdown()
+        srv.server_close()
 
 
 def start(port, get_map_bgr, get_camera_msg, get_status):
