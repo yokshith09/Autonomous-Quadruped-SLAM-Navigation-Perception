@@ -239,7 +239,33 @@ def test_rooms_are_found_and_entered_to_the_middle():
     assert a.room_goal == goal                                             # not dropped at the door
     a.on_pose(PoseMsg(timestamp=3.0, x=goal[0], y=goal[1], yaw=0.0))
     a.select_frontier(3.0)
-    assert len(a.entered) == 1 and a.new_rooms == 0
+    assert len(a.entered) == 1 and a.sweep is not None                    # inside: now it explores the room
+    m = a.select_frontier(4.0)
+    assert m is not None and room[m.target_gy, m.target_gx] == there       # a target in the same room
+    for cov in a.passes:
+        cov[:] = 1                                                         # the whole room is covered
+    a.select_frontier(5.0)
+    assert a.sweep is None and len(a.swept) == 1
+    a.select_frontier(6.0)
+    assert a.new_rooms == 0
+
+
+def test_each_room_gets_a_share_of_the_time_left():
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent
+    g = two_rooms()
+    a = CoverageAgent(MessageBus(), grid_ref=g)
+    a.return_point, a.route_after, a.time_left = (0.0, 0.0), 0.0, 100.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    a.select_frontier(1.0)
+    gx, gy = a.room_goal
+    a.on_pose(PoseMsg(timestamp=2.0, x=gx, y=gy, yaw=0.0))
+    a.select_frontier(2.0)
+    a.select_frontier(2.5)
+    share = a.sweep[3]
+    assert 25.0 <= share <= 100.0
+    a.select_frontier(2.0 + share + 1.0)                                   # time share used: on to the next room
+    assert a.sweep is None and a.swept[-1][3] > share and a.swept[-1][2] < 0.85
 
 
 def test_flying_pixels_at_an_edge_are_dropped():

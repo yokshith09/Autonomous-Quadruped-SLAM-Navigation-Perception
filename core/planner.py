@@ -135,6 +135,15 @@ def graded_masks(grid, occ, start=None, clearance_cells: int = CLEARANCE_CELLS):
     lethal = LETHAL_CLEARANCE_CELLS if GRADED_COST else clearance_cells
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(lethal))
     inflated = cv2.dilate(occ, kernel, iterations=1)
+    if GRADED_COST:
+        # Small separate things (legs, another robot) one cell further: the safety check keeps 5 cm more from them
+        # (core/limo.py OBJ_EXTRA), and a route it refuses made the robot turn to and fro among chairs (run 112426).
+        _, lab, st, _ = cv2.connectedComponentsWithStats(occ.astype(np.uint8), connectivity=8)
+        small = np.maximum(st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT]) * grid.res < 0.25
+        small[0] = False
+        if np.any(small):
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(lethal + 1))
+            inflated |= cv2.dilate(small[lab].astype(np.uint8), k)
     if GRADED_COST and LOW_MARKS is not None and LOW_MARKS[0].shape == occ.shape:
         for marks, cells in zip(LOW_MARKS, (LOW_CLEARANCE_CELLS, lethal)):
             inflated |= cv2.dilate(marks.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(cells)))

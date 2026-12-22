@@ -123,7 +123,14 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - The sensor mounting (`core/limo.py` `LIDAR_MOUNT`, `limo.json` `camera_*`) is measured, not from a data sheet. Measure
   again with `evaluation/limo_mount.py` after a sensor was moved.
 - The map is remembered within a run only; every run starts with an empty map.
-- Slow typing over ssh during a run was reported (21 Dec) and has not been measured on the robot.
+- Slow typing over ssh (21-22 Dec) is the Wi-Fi: ping 9-256 ms, mean 68 ms; the robot's processor was 78 % idle.
+- Black things (the parked rover of run 112426, black mats) give the depth camera few or no points. Small things get
+  5 cm more margin (OBJ_EXTRA); a black thing that the lidar does not see at all is still not seen.
+- Room by room takes time: at 0.15 m/s five minutes are enough for one to three rooms of the lab, at 0.25 m/s for
+  three. Use `--max-time 600` to explore all rooms (simulation: six rooms in 459-497 s at 0.25 m/s).
+- A room is found only when the lidar has looked through its door; a closed door hides it.
+- A low box (9 cm) seen from one side only can still be grazed at its unseen far corner (simulation: 1 of 4 runs of
+  the `doors` world).
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).

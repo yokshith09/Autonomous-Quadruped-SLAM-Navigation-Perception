@@ -30,8 +30,13 @@ MIN_GAIN_M2 = 0.25       # less new floor than this is not worth a trip
 MIN_GAIN_PER_M = 0.2     # m2 per metre driven: no long way over explored floor for a small patch at its end
 SWITCH_GAIN = 1.6        # an alternative must be this much better before the current route is dropped
 ROOM_MIN_M2 = 1.5        # seen floor that makes a part of the map a room worth entering
+ROOM_MAX_M2 = 30.0       # more floor than this is a hall, covered with the rest, not room by room (simulated lab: a
+                         # "room" seen as 7.9 m2 from its door was 77 m2 of hall and took the whole time share)
 ROOM_IN_M = 0.5          # driven this far well inside a room (or at its middle): it has been entered
 DOOR_M = 0.95            # openings up to about this width separate rooms
+ROOM_DONE = 0.85         # a room is explored when this share of its floor is covered by the close pass
+ROOM_MIN_S = 25.0        # least time given to a room, s
+ROOM_S_PER_M2 = 0.75     # x / speed: time a room needs per m2 of its floor (simulation, 4 x 3 m rooms: 86 % in 34-40 s at 0.25 m/s)
 LATTICE = 10             # cells (0.5 m) between candidate end points
 
 
@@ -144,6 +149,10 @@ class CoverageAgent(FrontierAgent):
         self.recheck = False                    # asks ros2_main to forget lone camera specks: they may close a door
         self._closed_t = None                   # since when there is no way to room_goal on the map
         self.entered = []                       # (x, y) of room middles reached
+        self.sweep = None                       # (x, y, start time, time share) of the room being explored
+        self.swept = []                         # (x, y, covered share, seconds) of rooms explored
+        self.time_left = None                   # s until the way home must start (set by ros2_main; None: no limit)
+        self._split = (-1e9, None)              # (time, split_rooms result): rooms change slowly, 30 ms per split
         self.rooms = self.new_rooms = 0         # rooms on the map, and how many of them were not entered yet
         self.level = 0                          # index into COVER_R
         cells = [int(r / grid_ref.res) for r in COVER_R]
@@ -230,6 +239,9 @@ class CoverageAgent(FrontierAgent):
             for bx, by, _ in self.bad:
                 m = np.hypot(wx - bx, wy - by) < 0.5
                 blocked[cand[m, 1], cand[m, 0]] = 1
+        swept = self._sweep_room(t, p, dist, occ, cand, sx, sy, blocked) if t >= self.route_after else None
+        if swept is not None:
+            return swept
         goal = self._next_room(t, p, dist, blocked) if t >= self.route_after else None
         if goal == "wait":
             return None
@@ -287,7 +299,9 @@ class CoverageAgent(FrontierAgent):
             if math.hypot(x - p.x, y - p.y) < 0.35:
                 self.entered.append((p.x, p.y))
                 self.room_goal = None
-                print(f"  [COVERAGE] room entered at {t:.0f} s ({len(self.entered)} so far)")
+                self.sweep = (p.x, p.y, t, None)
+                print(f"  [COVERAGE] room entered at {t:.0f} s ({len(self.entered)} so far): exploring it")
+                return None
             elif np.isfinite(d):
                 self._closed_t = None
                 if d < self._room_best[0] - 0.2:
@@ -303,7 +317,7 @@ class CoverageAgent(FrontierAgent):
                       ("no progress" if np.isfinite(d) else "the way is closed on the map"))
                 self.bad.append((x, y, t))
                 self.room_goal = self._closed_t = None
-        room, inner = split_rooms(g.grid_log_odds, g.thresh_free, g.thresh_occ, g.res)
+        room, inner = self._rooms(t)
         n = int(room.max()) + 1
         done = np.bincount(inner[self.been > 0], minlength=n) * g.res >= ROOM_IN_M
         for x, y in self.entered + [self.return_point or (p.x, p.y)]:
@@ -311,6 +325,7 @@ class CoverageAgent(FrontierAgent):
             done[room[cy, cx]] = True
         area = np.bincount(room[self.passes[-1] == 0], minlength=n) * g.res ** 2
         done |= area < ROOM_MIN_M2
+        done |= np.bincount(room[g.grid_log_odds <= g.thresh_free], minlength=n) * g.res ** 2 > ROOM_MAX_M2
         done[0] = True
         self.rooms, self.new_rooms = n - 1, int(np.count_nonzero(~done))
         import cv2
@@ -335,6 +350,60 @@ class CoverageAgent(FrontierAgent):
         print(f"  [COVERAGE] entering the room at ({best[2]:.1f}, {best[3]:.1f}): {best[4]:.1f} m2 of its floor seen so far, "
               f"{self.new_rooms} room(s) not entered yet")
         return best[1]
+
+    def _rooms(self, t):
+        if t - self._split[0] >= 2.0 or self._split[1] is None:
+            g = self.grid
+            self._split = (t, split_rooms(g.grid_log_odds, g.thresh_free, g.thresh_occ, g.res))
+        return self._split[1]
+
+    def _sweep_room(self, t, p, dist, occ, cand, sx, sy, blocked):
+        """While a room is being explored: the best target inside it for the close pass, or None when it is done."""
+        if self.sweep is None:
+            return None
+        g = self.grid
+        x, y, t0, share = self.sweep
+        room, _ = self._rooms(t)
+        cx, cy = g.world_to_grid(x, y)
+        r = room[cy, cx]
+        inside = room == r
+        n_floor = int(np.count_nonzero(inside & (g.grid_log_odds <= g.thresh_free)))
+        if share is None:                       # what the room needs for its size, but no more than its fair part
+            need = 10.0 + ROOM_S_PER_M2 * n_floor * g.res ** 2 / self.speed
+            share = 2.0 * need if self.time_left is None else max(ROOM_MIN_S, min(need, self.time_left / (1 + self.new_rooms)))
+            self.sweep = (x, y, t0, share)
+            print(f"  [COVERAGE] {n_floor * g.res ** 2:.1f} m2 of floor in this room: up to {share:.0f} s for it")
+        cov = self.passes[-1]
+        done = float(np.count_nonzero(inside & (cov > 0))) / max(1, n_floor)
+        why = None
+        if r == 0:
+            why = "it is no longer a room on the map"
+        elif n_floor * g.res ** 2 > ROOM_MAX_M2:
+            why = f"{n_floor * g.res ** 2:.0f} m2: a hall, covered with the rest"
+        elif done >= ROOM_DONE:
+            why = f"{100 * done:.0f} % of its floor covered"
+        elif t - t0 > share:
+            why = f"its time share of {share:.0f} s is used ({100 * done:.0f} % covered)"
+        if why is None:
+            k = inside[cand[:, 1], cand[:, 0]]
+            if np.any(k):
+                c = np.ascontiguousarray(cand[k])
+                s = _routes(dist, occ, cov | (~inside).astype(np.uint8), c, self._coarse[-1], sx, sy, p.yaw, g.res,
+                            self.speed, blocked, TURN_RAD_S, TURN_EXTRA_S, START_S, 8)
+                s[s[:, 1] * g.res ** 2 < MIN_GAIN_M2, 0] = 0.0
+                j = int(np.argmax(s[:, 0]))
+                if s[j, 0] > 0.0:
+                    tgt = (int(c[j, 0]), int(c[j, 1]))
+                    if tgt != self.target:
+                        self.target, self._best = tgt, (float("inf"), t)
+                        wx, wy = g.grid_to_world(*tgt)
+                        print(f"  [COVERAGE] in the room: target ({wx:.2f}, {wy:.2f}), {s[j, 1] * g.res ** 2:.1f} m2 not covered yet")
+                    return self._publish(t, self.target)
+            why = f"nothing more to reach in it ({100 * done:.0f} % covered)"
+        self.swept.append((x, y, done, t - t0))
+        self.sweep, self.target = None, None
+        print(f"  [COVERAGE] room explored after {t - t0:.0f} s: {why}")
+        return None
 
     def _go_home(self, t, p, dist, inflated, d_home, cell):
         self.state = "RETURN"

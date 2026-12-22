@@ -106,7 +106,9 @@ def build_agents(bus, io, profile, args):
     slam = SLAMAgent(bus, initial_x=0.0, initial_y=0.0, initial_yaw=0.0)
     slam.zupt = True
     if profile.get("scan_map", True):
-        slam.pose_estimator = ScanMapEstimator(0.0, 0.0, 0.0)
+        # Same window as the map: with its own 10 m window the matcher lost the robot 9.5 m from the start (simulation,
+        # 6 rooms, 600 s: 1.3 m off). The lab hall reaches 9.5-10.8 m from the start.
+        slam.pose_estimator = ScanMapEstimator(0.0, 0.0, 0.0, half_m=h)
     est = slam.pose_estimator
     for key, attr, cast in (("manhattan_gain", "manhattan_gain", float),
                             ("submap_keyframes", "submap_keyframes", int),
@@ -372,7 +374,7 @@ class DepthInput:
         low = self.low_cells(region).astype(np.uint8)
         _, lab, st, _ = cv2.connectedComponentsWithStats(low, connectivity=8)
         grown = (low & (st[lab, cv2.CC_STAT_AREA] >= 3)).astype(np.uint8)
-        for _ in range(4):
+        for _ in range(4):                  # up to 20 cm (30 cm did not help: simulation 22 Dec, doors world)
             grown = cv2.dilate(grown, np.ones((3, 3), np.uint8)) & hidden
         return occ | (grown > 0)
 
@@ -388,9 +390,10 @@ class DepthInput:
         y0, x0 = max(0, cy - r), max(0, cx - r)
         win = np.s_[y0:cy + r + 1, x0:cx + r + 1]
         ys, xs = np.nonzero(self.low_marks(win))
-        # All four corners of each cell: the obstacle may be anywhere in its 5 cm. For things only the camera knows, 1.5 cm
-        # more: its marks are 2-3 cm uncertain and no lidar point corrects them.
-        e = np.where(self.low_cells(win)[ys, xs], 0.35, 0.05)[:, None]
+        # All four corners of each cell: the obstacle may be anywhere in its 5 cm. Things only the camera knows are low
+        # separate things: 1.5 cm more (its marks are 2-3 cm uncertain, no lidar point corrects them) plus the margin of
+        # small things (core/limo.py OBJ_EXTRA; simulation: a 9 cm box grazed while curving past its corner).
+        e = np.where(self.low_cells(win)[ys, xs], 0.35 + limo.OBJ_EXTRA / g.res, 0.05)[:, None]
         wx = (xs[:, None] + x0 + np.hstack([-e + 0.1, 0.9 + e, -e + 0.1, 0.9 + e])).ravel() * g.res + g.x_min
         wy = (ys[:, None] + y0 + np.hstack([-e + 0.1, -e + 0.1, 0.9 + e, 0.9 + e])).ravel() * g.res + g.y_min
         dx, dy = wx - pose.x, wy - pose.y
@@ -754,6 +757,7 @@ def main(argv=None):
     last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
     man, man_tries, man_wait, man_count, man_fail = None, 0, 0.0, 0, 0
+    man_spots = []                     # (t, x, y) where manoeuvres started: three in one place mean the way is not there
     cam_warn_t = -1e9
     bump_odom, live_prev, man_back_until, last_wait, replan, started = None, False, -1.0, -1.0, False, False
     pose_hist = deque(maxlen=128)
@@ -853,6 +857,7 @@ def main(argv=None):
                 pz = slam.pose_estimator.pose
                 need = return_reserve_s(max(math.hypot(pz.x, pz.y), getattr(frontier, "home_len", 0.0)), limo.MAX_V,
                                         driven_m / (t - calib) if t > calib + 40.0 else None)
+                frontier.time_left = args.max_time - need - t     # room by room: each room gets a share of this
                 if return_started is None and frontier.return_point is not None and t > args.max_time - need:
                     return_started = t
                     frontier.force_return = True
@@ -915,7 +920,16 @@ def main(argv=None):
                         moves[-1] = ("drive", 0.15)    # open floor from there on: back to normal path following
                     man_wait = t + 1.0
                     man_tries += 1
-                    if moves and man_tries <= 5:
+                    man_spots = [q for q in man_spots if t - q[0] < 40.0 and math.hypot(q[1] - pz.x, q[2] - pz.y) < 1.0]
+                    if moves and len(man_spots) >= 2 and not getattr(frontier, "force_return", False):
+                        man_spots, moves = [], []      # third time here (run 112426: 3 in 10 s among chairs)
+                        man_wait = t + 2.0
+                        log_event(agent_log, t, "  [MANOEUVRE] three manoeuvres here without getting through: another target")
+                        bus.publish("mission/event", MissionEventMsg(timestamp=t, event_type="ROBOT_STUCK",
+                                                                     details={"x": pz.x, "y": pz.y}))
+                        planning.current_path, planning.last_planned_goal = [], None
+                    elif moves and man_tries <= 5:
+                        man_spots.append((t, pz.x, pz.y))
                         man_count += 1
                         man = local_motion.Manoeuvre(moves, pz.x, pz.y, pz.yaw)
                         log_event(agent_log, t, "  [MANOEUVRE] " + ", ".join(

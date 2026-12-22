@@ -11,15 +11,20 @@ from socketserver import ThreadingMixIn
 import numpy as np
 
 PAGE = b"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>LIMO live</title>
-<style>body{background:#f4f4f4;color:#222;font:15px sans-serif;margin:8px}#s{margin:4px 0 8px}#s b{margin-right:18px}
-#w{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}#m{flex:3 1 560px;max-width:100%;max-height:90vh;object-fit:contain}
-#c{flex:1 1 240px;max-width:420px}</style></head><body><div id="s">connecting...</div>
-<div id="w"><img id="m" alt="map"><img id="c" alt="no camera image (is the camera launched?)"></div>
+<style>html,body{height:100%;margin:0}body{background:#f4f4f4;color:#222;font:14px sans-serif;display:flex;flex-direction:column}
+#s{padding:4px 8px;flex:none}#s b{margin-right:14px;font-weight:normal}#s b:first-child{font-weight:bold}
+#w{flex:1;min-height:0;display:flex;gap:6px;padding:0 6px 6px}
+#w figure{margin:0;min-width:0;min-height:0;display:flex;flex-direction:column}#mf{flex:3}#cf{flex:2}
+#w img{flex:1;min-height:0;width:100%;object-fit:contain;background:#fff}
+figcaption{font-size:12px;color:#555;padding:2px 0}
+@media (max-aspect-ratio:1/1){#w{flex-direction:column}}</style></head><body><div id="s">connecting...</div>
+<div id="w"><figure id="mf"><figcaption>map</figcaption><img id="m" alt="map"></figure>
+<figure id="cf"><figcaption>camera</figcaption><img id="c" alt="no camera image (is the camera launched?)"></figure></div>
 <script>
 function g(i){return document.getElementById(i)}
 // The next picture is asked for only after the last one has arrived: a slow Wi-Fi then shows fewer pictures, not old ones.
 function load(i,u,ms){var e=g(i),n=function(){setTimeout(function(){e.src=u+'?'+Date.now()},ms)};e.onload=n;e.onerror=n;e.src=u}
-load('m','/map.png',1000);load('c','/camera.jpg',1500);
+load('m','/map.png',1000);load('c','/camera.jpg',500);
 setInterval(function(){fetch('/status.json?'+Date.now()).then(r=>r.json()).then(j=>{g('s').innerHTML='';
  Object.keys(j).forEach(k=>{var b=document.createElement('b');b.textContent=k+': '+j[k];g('s').appendChild(b)})})
  .catch(e=>{g('s').textContent='robot program not running'})},1000);

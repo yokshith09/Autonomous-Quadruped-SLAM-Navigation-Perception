@@ -26,6 +26,44 @@ SELF_MASK_M = 0.04 # lidar returns closer than this are ignored. The robot does 
 # y -0.02..+0.02 m, -10.3..-10.6 deg. Until 21 Dec it was taken as (0, 0, 0): the robot braked 12 cm too early and the
 # camera and lidar drew the same door post in two places.
 LIDAR_MOUNT = (0.12, 0.0, math.radians(-10.5))
+# Small separate things (chair and table legs, a person's legs, another robot) are kept this much further from the body
+# than walls. The lidar sees one slice of them and black parts give the depth camera nothing, while their feet, runners
+# and wheels stick out lower down: robot run limo_20261222_112426 spun 9 cm from the visible part of a parked rover and
+# pushed it with the front corner (gyro 0.6 rad/s for 0.8 commanded, 1.6 s). Walls and door posts keep the narrow margin.
+OBJ_EXTRA = 0.05
+OBJ_SIZE = 0.25      # a cluster of scan points shorter than this, end to end, is a small thing
+
+
+def grow_small_things(pts, extra=None, reach=0.8):
+    """Points on a circle of radius extra around each scan point (within reach) that belongs to a small separate thing.
+    pts: scan points in beam order. A gap of more than 10 cm (12 % of the range) separates two things: less broke walls
+    seen at a flat angle into pieces when a beam was lost or noisy (simulation, hard mode). A short piece
+    within 8 cm of a long one is the end of a wall (seen end-on at a door post or a pocket), not a separate thing."""
+    extra = OBJ_EXTRA if extra is None else extra
+    if pts is None or len(pts) < 1 or extra <= 0.0:
+        return np.zeros((0, 2))
+    p = np.asarray(pts, dtype=np.float64)
+    r = np.hypot(p[:, 0], p[:, 1])
+    cut = np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1])) > np.maximum(0.10, 0.12 * r[1:])
+    idx = np.concatenate([[0], np.nonzero(cut)[0] + 1, [len(p)]])
+    small = np.zeros(len(p), bool)
+    for a, b in zip(idx[:-1], idx[1:]):
+        # A piece at either edge of the field of view may go on out of sight: not known to be small.
+        if 0 < a and b < len(p) and np.hypot(*(p[a:b].max(axis=0) - p[a:b].min(axis=0))) < OBJ_SIZE:
+            small[a:b] = True
+    near = r < reach + 0.3
+    wall = p[~small & near]
+    if len(wall):
+        for a, b in zip(idx[:-1], idx[1:]):
+            if small[a] and r[a:b].min() < reach:
+                d = np.hypot(p[a:b, None, 0] - wall[None, :, 0], p[a:b, None, 1] - wall[None, :, 1])
+                if d.min() < 0.08:
+                    small[a:b] = False
+    q = p[small & (r < reach)]
+    if len(q) == 0:
+        return np.zeros((0, 2))
+    a = np.arange(8) * (np.pi / 4)
+    return (q[:, None, :] + extra * np.stack([np.cos(a), np.sin(a)], axis=1)[None]).reshape(-1, 2)
 
 
 def scan_to_points(ranges, angle_min, angle_increment, range_min, range_max, yaw_offset=0.0, mask_r=None, mount=None):
@@ -105,8 +143,10 @@ class LimoRobot:
         return err
 
     def near_points(self):
-        """Everything the body could hit now: this scan, camera marks, and map marks behind the robot."""
-        pts = [self.scan_points()] + [f() for f in (self.extra_points, self.map_points) if f is not None]
+        """Everything the body could hit now: this scan (small things grown by OBJ_EXTRA), camera marks, and map marks
+        behind the robot."""
+        s = self.scan_points()
+        pts = [s, grow_small_things(s)] + [f() for f in (self.extra_points, self.map_points) if f is not None]
         pts = [q for q in pts if q is not None and len(q)]
         return np.vstack(pts) if pts else np.zeros((0, 2))
 

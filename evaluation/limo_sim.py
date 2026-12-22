@@ -26,7 +26,7 @@ from numba import njit
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 R = 0.025
 HL, HW = 0.161, 0.110
-TALL, LOW = 1, 2                      # TALL: lidar and camera see it; LOW: 9 cm high, camera only
+TALL, LOW, UNSEEN = 1, 2, 3           # TALL: lidar and camera see it; LOW: 9 cm high, camera only; UNSEEN: neither (black wheels)
 LOW_TOP = 0.09
 CAM_X, CAM_Y, CAM_YAW = 0.14, -0.03, math.radians(3.0)      # measured on the robot, see core/limo.py LIDAR_MOUNT
 CAM_H, CAM_PITCH = 0.179, math.radians(-1.8)   # median of the good floor fits on the robot (rms <= 4 mm)
@@ -52,6 +52,16 @@ class World:
         else:
             self.box(x0, y0 - t / 2, x1, y0 + t / 2)
 
+    def rover(self, x, y, along_x=True):
+        """A parked robot like the one touched in run limo_20261222_112426: black wheels no sensor sees (UNSEEN), a low
+        body only the camera sees, and a small sensor head at the front that the lidar sees."""
+        L, W = (0.18, 0.13) if along_x else (0.13, 0.18)
+        self.box(x - L, y - W, x + L, y + W, UNSEEN)
+        L, W = (0.15, 0.09) if along_x else (0.09, 0.15)
+        self.box(x - L, y - W, x + L, y + W, LOW)
+        hx, hy = (x + 0.10, y) if along_x else (x, y + 0.10)
+        self.box(hx - 0.035, hy - 0.035, hx + 0.035, hy + 0.035)
+
     def chair(self, x, y, s=0.45):
         for dx in (0, s):
             for dy in (0, s):
@@ -70,6 +80,9 @@ def world(name, rng):
         w.g[(w.g > 0) & ~z["occ"] & (spk == 0)] = 0       # single unseen cells inside seen floor are floor
         w.g[z["low"] & (w.g == 0)] = LOW                  # what only the depth camera saw (bars between the table legs)
         w.g[[0, -1], :] = w.g[:, [0, -1]] = TALL
+        if name == "labrover":                            # the parked rover of run 112426, and a second one in the hall
+            w.rover(-0.27, -7.42)
+            w.rover(-2.0, -3.0, along_x=False)
         if name == "labchairs":                           # rows of chairs as in the photos of run limo_20261221_111233
             for i in range(3):
                 for j in range(4):
@@ -109,6 +122,27 @@ def world(name, rng):
         w.chair(3.6, -2.6)
         return w, (0.0, 0.0, 0.0), {"corridor": (-0.8, -0.8, 6, 0.8), "A": (-0.8, 0.8, 2.7, 3.5),
                                     "B": (2.7, 0.8, 6, 3.5), "C": (-0.8, -3.5, 6, -0.8)}
+    if name == "rooms6":                                 # corridor 1.2 m wide with three rooms on each side, doors 0.70-0.90 m
+        for a in ((-6, -3.6, 6, -3.6), (-6, 3.6, 6, 3.6), (-6, -3.6, -6, 3.6), (6, -3.6, 6, 3.6)):
+            w.wall(*a)
+        for y, doors in ((0.6, (0.70, 0.85, 0.75)), (-0.6, (0.80, 0.70, 0.90))):
+            x = -6.0
+            for c, d in zip((-4.0, 0.0, 4.0), doors):
+                w.wall(x, y, c - d / 2, y)
+                x = c + d / 2
+            w.wall(x, y, 6, y)
+        for x in (-2.0, 2.0):
+            w.wall(x, 0.6, x, 3.6)
+            w.wall(x, -3.6, x, -0.6)
+        for x, y in ((-5.0, 2.4), (-1.0, 1.4), (3.0, 2.6), (-4.6, -2.8), (0.6, -1.8), (4.4, -2.6)):
+            w.chair(x, y)
+        w.box(-3.0, 2.8, -2.7, 3.1, LOW)
+        w.box(1.0, -3.2, 1.3, -2.9, LOW)
+        rooms = {"corridor": (-6, -0.6, 6, 0.6)}
+        for i, x in enumerate((-6, -2, 2)):
+            rooms["N%d" % (i + 1)] = (x, 0.6, x + 4, 3.6)
+            rooms["S%d" % (i + 1)] = (x, -3.6, x + 4, -0.6)
+        return w, (-5.2, 0.0, 0.0), rooms
     if name == "trap":                                    # nose in a pocket 0.42 m wide, like run limo_20261217_131439
         for a in ((-2, -2, 3, -2), (-2, 2, 3, 2), (-2, -2, -2, 2), (3, -2, 3, 2)):
             w.wall(*a)
@@ -460,11 +494,18 @@ def score(sim, summary):
     fe = summary.get("final_estimate") or [0, 0, 0]
     c, si = math.cos(sim.start[2]), math.sin(sim.start[2])
     ex, ey = sim.start[0] + c * fe[0] - si * fe[1], sim.start[1] + si * fe[0] + c * fe[1]
+    def room_cov(b):
+        """Share (%) of the reachable floor inside room box b that was within 0.75 m of the true path."""
+        (y0, x0), (y1, x1) = cell(b[0], b[1]), cell(b[2], b[3])
+        f = floor[y0:y1, x0:x1]
+        return round(100.0 * float((vis[y0:y1, x0:x1] & f).sum()) / max(1, f.sum()))
+
     in_room = lambda b: bool(np.any((T[:, 1] > b[0] + 0.25) & (T[:, 1] < b[2] - 0.25) & (T[:, 2] > b[1] + 0.25)
                                     & (T[:, 2] < b[3] - 0.25)))
     return {"touches": sim.touches, "walked_into": sim.walked_into, "contact_s": round(sim.contact_s, 1), "end_s": round(T[-1, 0] - t0),
             "driven_m": round(float(d.sum()), 1), "visited_pct": round(100.0 * vis.sum() / floor.sum()),
             "rooms": "".join("1" if in_room(b) else "0" for b in sim.rooms.values()),
+            "room_cov": [room_cov(b) for b in sim.rooms.values()],
             "home_m": round(math.hypot(T[-1, 1] - sim.start[0], T[-1, 2] - sim.start[1]), 2),
             "returned": summary.get("returned_to_start"), "stall_s": round(stall, 1),
             "turn_flips_min": round(60.0 * float(np.count_nonzero(np.diff(s))) / max(1.0, T[-1, 0] - t0), 1),
@@ -480,6 +521,7 @@ def picture(sim, path):
     I = np.full((*g.shape, 3), 255, np.uint8)
     I[g == TALL] = (70, 70, 70)
     I[g == LOW] = (0, 140, 255)
+    I[g == UNSEEN] = (160, 0, 160)
     T = np.array(sim.truth)
     p = ((T[:, 1:3] + sim.world.half) / R).astype(np.int32)
     for i in range(1, len(p)):

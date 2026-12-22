@@ -694,3 +694,17 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   0.3 m of the start; 20 runs with people, 4 with one touch; ROS 2 Foxy rehearsal: see the results document.
 - **The corrected version has not run on the robot yet.**
 - Next: robot runs at 0.15 and 0.25 m/s, then the results table.
+
+## 2026-12-22 (afternoon) - LIMO: robot runs of 676b07b; room by room; small things kept further away
+
+- Robot runs `limo_20261222_110958` (0.15 m/s, clean, 2 rooms) and `_112426` (0.25 m/s, 3 rooms, pushed a parked rover).
+- Causes from the bags: the rover was black (depth camera saw its top only) and the margin was 3 cm (1.2 cm turning on
+  the spot); rooms were entered and left at once by design; three manoeuvres in one aisle; 66 s of manoeuvres at
+  0.12 m/s made the robot look slow. Slow typing = Wi-Fi (ping 9-256 ms), robot processor 78 % idle.
+- Changed: `core/limo.py` (small things +5 cm), `core/planner.py` (+1 cell for small map blobs), `ros2_main.py` (camera-only
+  things +5 cm, scan matcher window = map window, third manoeuvre in one place gives the target up, time left for the
+  coverage agent), `agents/coverage_agent.py` (room by room with a time share, hall over 30 m2), `core/live_view.py` (map
+  and camera side by side), `evaluation/limo_sim.py` (rover with unseen wheels, `labrover`, `rooms6`, per-room coverage).
+- Found in simulation: the scan matcher had its own 10 m window (robot lost 9.5 m from the start); fixed.
+- Checks: 148 tests; simulation and rehearsal in `docs/results/limo_rebuild_2026-12-21.md` section 9.
+- **This version has not run on the robot yet.** Next: robot runs at 0.25 m/s with `--max-time 600`.

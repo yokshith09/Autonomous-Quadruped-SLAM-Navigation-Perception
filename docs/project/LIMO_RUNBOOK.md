@@ -97,7 +97,8 @@ Watch it; Ctrl+C or the app stops it. `--record` also saves the raw lidar, odome
 `ros2 bag record`) so a problem can be replayed on the PC.
 
 **What it says:** `[START]` = it first drives a short way straight, because the lidar cannot see beside its rear;
-`[COVERAGE] entering the room at (x, y)` / `room entered` = rooms come first, nearest first, driven to their middle;
+`[COVERAGE] entering the room at (x, y)` / `room entered` = rooms come first, nearest first, driven to their middle,
+then explored (`in the room: target ...`);
 `given up for now` = the way in was closed on the map or it made no progress (it tries again after 60 s);
 `[RETURN]` = time to go home. `summary.json` has `waits_for_people`.
 
@@ -110,7 +111,7 @@ progress the older ladder follows (`[RECOVERY]`: forget nearby marks, turn once 
 the robot's own screen (a Firefox `glxtest` warning is harmless).
 
 **Live map and camera:** while the program runs, open `http://<robot-ip>:8080` in a browser on the PC (same Wi-Fi; the
-robot IP is the one used for ssh). The map shows the room layout: black = wall or obstacle
+robot IP is the one used for ssh). Map and camera picture are side by side (stacked on a narrow screen). The map shows the room layout: black = wall or obstacle
 (lidar and camera together), white = seen floor, green = explored floor, grey = not seen, blue = path driven, orange =
 plan and target, red = robot, S = start. Below it the status line and the camera image. The next picture is loaded only
 when the last one has arrived. `--view-port 0` turns the page off, `--camera-topic ''` the camera.
@@ -126,6 +127,11 @@ the result into `core/limo.py` (`LIDAR_MOUNT`) and `config/scenes/limo.json` (`c
 
 **Terminal reacts slowly over ssh:** during a run, look at the processor load with `uptime` and `top` on the robot and at
 the Wi-Fi with `ping <robot-ip>` on the PC. Close the live page on all but one screen.
+
+**All rooms:** the robot explores one room at a time before it goes on. Five minutes at 0.15 m/s are not enough
+for every room of the lab; for all rooms and the way back use, for example,
+`python3 ros2_main.py --max-speed 0.25 --max-time 600 --record`. `[COVERAGE] room explored after .. s` tells why it
+left a room (covered, time share used, or a hall).
 
 ## 8. Longer runs
 

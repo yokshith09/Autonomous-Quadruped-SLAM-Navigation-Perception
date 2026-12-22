@@ -115,11 +115,17 @@ def test_forward_motion_refused_with_an_obstacle_at_the_bumper(monkeypatch):
     io.scan_seq = 2
     r.apply_gait(0.0, 0.75)
     assert io.sent[0][0] == 0.0 and io.sent[1][0] > 0.0 and r.safety_stops == 1
-    io.scan = SimpleNamespace(ranges=[0.25, 3.0, 3.0, 3.0], angle_min=0.0, angle_increment=math.pi / 2,
-                              range_min=0.05, range_max=10.0)   # 9 cm from the bumper: slower, not stopped
+    a = np.linspace(-1.2, 1.2, 121)
+    io.scan = SimpleNamespace(ranges=list(np.where(np.abs(a) < 1.0, 0.25 / np.cos(a), 3.0)), angle_min=-1.2,
+                              angle_increment=0.02, range_min=0.05, range_max=10.0)   # a wall 9 cm from the bumper
     io.scan_seq = 3
     r.apply_gait(0.0, 0.75)
-    assert 0.0 < io.sent[2][0] < io.sent[1][0]
+    assert 0.0 < io.sent[2][0] < io.sent[1][0]                             # slower, not stopped
+    io.scan = SimpleNamespace(ranges=[3.0, 0.25, 3.0, 3.0], angle_min=-math.pi / 2, angle_increment=math.pi / 2,
+                              range_min=0.05, range_max=10.0)   # one small thing 9 cm from the bumper (a leg, a wheel)
+    io.scan_seq = 4
+    r.apply_gait(0.0, 0.75)
+    assert io.sent[3][0] == 0.0                                            # its lower parts may stick out: stop
 
 
 def test_camera_image_decoding_for_the_live_view():

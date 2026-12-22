@@ -56,6 +56,9 @@ partly. Open: **[owner]** robot runs S1-S6 with tape measurements, then the befo
 22 Dec 2026: three robot runs of `8c1c19d` evaluated (no room entered), causes corrected, see
 `docs/results/limo_rebuild_2026-12-21.md` sections 5-7. Open: **[owner]** robot runs of the corrected version (first
 0.15 m/s, then 0.25 m/s); processor load and Wi-Fi during a run (slow ssh).
+22 Dec 2026 (afternoon): robot runs 110958 / 112426 of `676b07b` evaluated (rover pushed, rooms left at once, slow ssh =
+Wi-Fi); room by room, small-thing margin and live page corrected, section 8-9 of the same file. Open: **[owner]** robot
+runs of this version: 0.25 m/s with `--max-time 600` (all rooms), then 0.25 m/s with 300 s; tape the end position.
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 

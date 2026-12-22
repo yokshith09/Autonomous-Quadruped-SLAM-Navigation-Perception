@@ -153,3 +153,58 @@ ROS 2 Foxy / Python 3.8 rehearsal (`scripts/limo_mock_par.sh 300`, one run each)
 the start after 191, 270 and 194 s; clutter 9 contacts, all on the line of the walking person, who is modelled there as a
 moving wall (2 contacts in the run before it, with almost the same code); back at the start. No agent errors, loop p95
 36-42 ms with four programs on one PC.
+
+## 8. Robot runs of commit 676b07b (22 Dec 2026, lab, 300 s)
+
+| Run | Speed cap | Driven m | Rooms entered | Longest stall s | End, own estimate | Owner's observation |
+|---|---|---|---|---|---|---|
+| limo_20261222_110958 | 0.15 m/s | 33.65 | 2 of 3 (third given up: way blocked) | 9.3 | back at the start, 0.04 m, at 277 s | clean; went into the rooms but came straight out |
+| limo_20261222_112426 | 0.25 m/s | 50.66 | 3 of 3 | 10.8 | 0.06 m from the start when the 300 s ran out | pushed a parked rover; turned to and fro near chairs |
+
+What the recordings show:
+
+| Observation | Evidence | Correction (22 Dec) |
+|---|---|---|
+| Parked rover pushed | Bag of run 112426, 58.4-60.6 s: lidar saw a small thing 7-9 cm from the front-right corner while the robot curved right towards it; then it turned on the spot at 0.5-0.6 rad/s for 0.8 commanded (pushing). The rover is black: the depth camera saw only its upper part (snapshot 0007, 0.83 m); its wheels stick out lower down. The safety margin was 3 cm (1.2 cm when turning on the spot) | Small separate things (cluster under 25 cm, not within 8 cm of a wall, not at the edge of the field of view) are kept 5 cm further away (`core/limo.py` `OBJ_EXTRA`), in the planner one grid cell more. Replayed scans of 58.4-59.9 s: the curve is slowed, then refused, and the turn on the spot is refused |
+| Rooms entered and left at once | Run 110958: "room entered" and the next target in the same second | Room by room: a room is explored with the close pass until 85 % of its floor is covered, or its time is used (its size: 10 s + 0.75 s x m2 / speed, at most a fair part of the time left) |
+| To and fro near chairs | Run 112426, 239-249 s: three manoeuvres within 1 m; the planned way led through a gap the safety check refused | Third manoeuvre in one place within 40 s: the target is given up at once |
+| Robot "slow" | Run 112426: 66 s of 300 in manoeuvres at 0.12 m/s and 26 s turning on the spot; loop p95 39 ms, standing still waiting for a decision about 5 s | Fewer manoeuvres (planner and safety check agree; give up after three); room split cached 2 s |
+| Typing over ssh slow | Robot processor 78 % idle during the run (load 1.46); ping from the PC 9-256 ms, mean 68 ms (20 pings) | Wi-Fi, not the robot program |
+
+Found in simulation on the way: the scan matcher used its own 10 m window around the start; the robot lost its position
+9.5 m from the start (six rooms, 600 s: 1.3 m off). It now uses the map window (`map_half_m`, 15 m). The lab hall
+reaches 9.5-10.8 m from the start.
+
+## 9. Simulation of the 22 Dec version (hard mode). **Not robot results**
+
+300 s, 0.25 m/s (runs of 22 Dec only). `labrover` = the lab with the parked rover of run 112426 and a second one (black
+wheels that no sensor sees, low body, small sensor head). `rooms6` = corridor with six 4 x 3 m rooms, doors 0.70-0.90 m.
+
+| Scenario | Runs | Runs with a touch | Every room entered | Covered floor % (mean) | Within 0.10 m of start | Longest stall s (worst) | End s (mean) |
+|---|---|---|---|---|---|---|---|
+| doors | 4 | 1 | 4/4 | 90 | 4/4 | 16 | 212 |
+| halfdoor | 4 | 0 | 4/4 | 90 | 4/4 | 16 | 214 |
+| lab | 4 | 0 | 4/4 | 54 | 4/4 | 8 | 286 |
+| labchairs | 4 | 0 | 4/4 | 56 | 4/4 | 8 | 288 |
+| labrover | 4 | 0 | 4/4 | 54 | 4/4 | 8 | 289 |
+| legs | 4 | 0 | 4/4 | 93 | 4/4 | 20 | 175 |
+| people | 4 | 0 | 4/4 | 91 | 4/4 | 20 | 266 |
+| rooms6 | 4 | 0 | 0/4 (4 of 6 rooms) | 54 | 4/4 | 8 | 287 |
+| side_doors | 8 | 0 | 8/8 | 88 | 8/8 | 18 | 252 |
+| trap | 8 | 0 | 8/8 | 93 | 6/8 | 15 | 134 |
+
+"Every room entered" counts the three real rooms for `lab*`. The touch in `doors` is the 9 cm box seen from one side
+only (its far corner, which the camera never saw). Each room entered was covered 79-98 % (lab rooms, 0.25 m/s).
+
+600 s (`--max-time 600`), 3 runs each, version before the last change (camera-only things +5 cm):
+
+| Scenario | Speed | Touches | Rooms | Covered % per room | Back within 0.10 m | End s |
+|---|---|---|---|---|---|---|
+| lab | 0.25 m/s | 0 | all 3 rooms and the hall, 3/3 | rooms 79-97, hall 89-100 | 3/3 | 507-590 |
+| rooms6 | 0.25 m/s | 0 | all 6 rooms, 3/3 | 82-89 | 3/3 | 459-497 |
+| lab | 0.15 m/s | 0 | all 3 rooms, 3/3 | rooms 79-93, hall 58-78 | 3/3 | 572-585 |
+| rooms6 | 0.15 m/s | 0 | 6 rooms in 2/3, 5 in 1/3 | 82-87, last ones 1-73 | 3/3 | 571-574 |
+
+ROS 2 Foxy / Python 3.8 rehearsal of the final code: open, doors 0 collisions, back at the start; clutter 2 contacts on
+the walking person's line; trapin 0 collisions, back at the start in 2 of 3 runs (once out of time while turning beside a
+wall).
