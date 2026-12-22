@@ -139,7 +139,10 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - Five-star bases of office chairs and stools: the lidar sees only the centre post, the camera sees the black arms
   poorly and the wheels not at all. Robot run 134742 touched them in two rooms. With the thin-arm rule of 22 Dec night,
   simulation `laboffice` touches them in 1 of 4 runs (was 3 of 4); not yet run on the robot. A held curve or push is
-  stopped after about 1 s and backed away from.
+  stopped after about 1 s and backed away from. The remaining simulated touch (batch RG, `laboffice_0`, 135 s) is the
+  front-right corner on a wheel no sensor sees, 0.34 m beside the centre post, during a forward manoeuvre. Keeping the
+  body clear of such wheels by distance alone needs about 0.41 m from every thin post (0.30 m base + 0.11 m half
+  width, an estimate), which would also close gaps narrower than about 0.82 m between two chairs: not done.
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).
