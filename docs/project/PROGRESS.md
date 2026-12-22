@@ -742,3 +742,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - No scan point within 3 cm of the body in the whole run (first such run of the three 600 s runs); 4 rooms (2 as hall),
   64.5 m2 covered, back at the start. One 46 s boxed-in stall among stool legs after a bump followed by a forward
   manoeuvre (corrected in 5903915, not yet on the robot). Results file section 12.
+
+### 2026-12-22 17:00 - keep the target while the time left shrinks
+
+- Run 154200, 501-513 s: at the aisle entrance the robot got 5 new targets in 11 s. Each target was dropped a few
+  seconds after it was chosen because the time-left rule (`coverage_agent.py`, added in 460a112) also applied to the
+  target already being driven to.
+- Fix: the time rule no longer drops the current target; only new candidates are checked. The return-home rule is
+  separate and unchanged. Test `test_the_target_is_kept_while_the_time_left_shrinks`; 152 tests pass. Not yet run on
+  the robot.

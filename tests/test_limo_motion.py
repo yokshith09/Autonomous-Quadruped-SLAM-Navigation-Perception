@@ -306,6 +306,25 @@ def test_flying_pixels_at_an_edge_are_dropped():
     assert np.count_nonzero((z > 0.85) & (z < 1.75)) == 0 and np.count_nonzero(z < 0.85) == 60 * 40
 
 
+def test_the_target_is_kept_while_the_time_left_shrinks():
+    # Run 154200, 501-513 s: each target dropped out of the time rule a few seconds after it was chosen (5 in 11 s).
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent
+    g = two_rooms()
+    a = CoverageAgent(MessageBus(), grid_ref=g)
+    a.return_point, a.route_after, a.time_left = (0.0, 0.0), 0.0, 60.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    a.room_goal, a.entered = None, [(9.0, 9.0)]
+    a.select_frontier(1.0)
+    a.select_frontier(1.2)
+    first = a.target
+    assert first is not None
+    for k, left in enumerate((20.0, 16.0, 15.5)):
+        a.time_left = left
+        a.select_frontier(1.5 + 0.2 * k)
+        assert a.target == first
+
+
 def test_floor_beside_a_thin_arm_does_not_erase_it():
     # Run 134742: a 3 cm chair arm gives 1-2 depth points in its 5 cm cell, the floor beside it many.
     from core.depth import CameraLayer

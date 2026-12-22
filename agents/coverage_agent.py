@@ -254,7 +254,10 @@ class CoverageAgent(FrontierAgent):
                     TURN_RAD_S, TURN_EXTRA_S, START_S, 8)
         s[s[:, 1] * g.res ** 2 < np.maximum(MIN_GAIN_M2, MIN_GAIN_PER_M * s[:, 2]), 0] = 0.0
         if self.time_left is not None:          # out of reach before the way home must start (run 135921: 15.6 m with
-            s[s[:, 2] / self.speed > max(15.0, self.time_left), 0] = 0.0      # about 40 s left, a room 2.6 m away skipped)
+            far = s[:, 2] / self.speed > max(15.0, self.time_left)          # about 40 s left, a room 2.6 m away skipped)
+            if self.target is not None:
+                far[0] = False                  # the target driven to is kept: dropping it as the time left shrank made
+            s[far, 0] = 0.0                     # 5 new targets in 11 s at the aisle (run 154200, 501-513 s)
         self.covered_m2 = float(np.count_nonzero(self.passes[-1])) * g.res ** 2
         k = int(np.argmax(s[:, 0])) if len(s) else 0
         if len(s) == 0 or s[k, 0] <= 0.0:
