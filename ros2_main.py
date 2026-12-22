@@ -891,7 +891,11 @@ def main(argv=None):
                         period, (q1[1], q1[2], q1[3])):
                     log_event(agent_log, t, f"  [BUMP] pushing (v {robot.v_sent:+.2f}, w {robot.w_sent:+.2f}) without moving: "
                               f"something unseen is touching the robot; backing away")
-                    man, robot.blocked_s = None, 9.0
+                    # First 10 cm straight back the way it came, then plan around the touched side (run 151556: after
+                    # held curves at 141 s and 238 s the next manoeuvre went on forward and touched again 1-3 s later).
+                    # Refused for 0.5 s (something behind too), it ends and the manoeuvre planner takes over.
+                    man = local_motion.Manoeuvre([("drive", 0.10 if robot.v_sent < -0.04 else -0.10)], pz.x, pz.y, pz.yaw)
+                    robot.blocked_s = 0.0
                 # The planner sees bumps too, but only while they are kept: a person's foot must not close a doorway.
                 mapping.contact_cells = {mapping.grid.world_to_grid(bx_, by_) for bx_, by_, _ in bumps.points}
                 live = drive and t >= calib and not getattr(frontier, "returned", False)
