@@ -294,3 +294,24 @@ From the recording: both touches came 1-3 s after a held curve was stopped, beca
 (141.4 s: drive +0.20 m; 238.5 s: drive +0.10 m). Corrected in 5903915: after a bump the robot first backs 10 cm straight.
 The aisles are the white (seen, not driven) area of `map.png`; at 458-493 s the robot tried their entrance near
 (-5.0, 0.3) with manoeuvres and turned away. The exit abort is corrected in 389e907 (live page server stopped first).
+
+## 12. Robot run of commit 2dd2e9a (22 Dec 2026, lab, 0.25 m/s, 600 s): limo_20261222_154200
+
+Thin-arm camera rule; without the back-out after a bump (5903915) and the clean exit (389e907).
+
+| | 134742 (e2a5d01) | 151556 (460a112) | 154200 (2dd2e9a) |
+|---|---|---|---|
+| End (own estimate) | start, 0.01 m, 575 s | start, 0.05 m, 593 s | start, 0.04 m, 568 s |
+| Driven m | 73.3 | 100.9 | 85.5 |
+| Covered m2 (of mapped free) | 47.3 (129.8) | 71.3 (137.0) | 64.5 (134.2) |
+| Rooms entered (counted as hall) | 4 (1) | 5 (2) | 4 (2) |
+| Scans with a point within 3 cm of the body | 37 | 41 | **0** (nearest 0.031 m) |
+| Held curves (bag) / bumps stopped | 15 / 0 | 5 / 5 | 5 / 2 |
+| Manoeuvres / failed | 55 / ? | 22 / 2 | 21 / 10 |
+| Longest stall s | 46.8 | 19.1 | 55.1 |
+
+The stall: bump at 129.8 s among stool bases (snapshot 0023), then the manoeuvre drove 0.35 m + 0.15 m forward,
+deeper among the legs; from 133 s to 171 s at (5.82, -3.65), every turn refused and "no way" every 2 s; the recovery
+cleared 181 marks at 161 s and turned once round at 171 s, then it drove on. 5903915 (back 10 cm first after a bump)
+removes the forward step; not yet on the robot. The far room at (-1.1, -6.4) was given up at 56 s (no progress); run
+151556 reached it. One run each: these differences are single samples.

@@ -736,3 +736,9 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   no "three manoeuvres" give-ups (22), 5 bumps stopped; two touches, each 1-3 s after a bump, while driving on forward.
 - 5903915: after a bump, back 10 cm straight first. 389e907: live page server stopped before ROS shuts down (exit abort).
 - Results file section 11. Open: aisles in the hall not entered (one of four); robot run of 2dd2e9a + 5903915 + 389e907.
+
+## 2026-12-22 (evening, 16:00) - LIMO: robot run 154200 of 2dd2e9a
+
+- No scan point within 3 cm of the body in the whole run (first such run of the three 600 s runs); 4 rooms (2 as hall),
+  64.5 m2 covered, back at the start. One 46 s boxed-in stall among stool legs after a bump followed by a forward
+  manoeuvre (corrected in 5903915, not yet on the robot). Results file section 12.
