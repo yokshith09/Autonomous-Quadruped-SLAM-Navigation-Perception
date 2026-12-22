@@ -84,6 +84,11 @@ All were replay- or live-tested. Source: `PROGRESS.md`, `RESEARCH.md`, memory `a
 - Scene 2: closures against the oldest keyframe, heading-correcting closures, gyro-creep removal, wall compass, scan
   heading correction (0.05-0.2: 65-110 cm), periodic gyro re-calibration, scan matching off.
 - Detectors (YOLO etc.) for objects were dropped; the team's own model is a separate project (memory `detector_plan`).
+- LIMO, 22 Dec: keeping the target inside a room unless another is 1.6 times better (as in the hall). Simulation batch
+  SK: `laboffice` touches 2 in 1 run -> 29 in 3 runs; it held on to a target behind a chair whose wheels no sensor
+  sees, where switching every second had turned away. Reverted.
+- LIMO, 22 Dec: a keep-away of about 0.41 m from every thin post (chair wheels): would close gaps under about 0.82 m
+  between chairs (estimate). Not done (KNOWN_ISSUES section 10).
 
 **Lesson recorded:** the front end is limited by the 60-degree sliced camera; drift is only repaired by closures.
 Further accuracy needs a different front end (wider view, visual odometry), not more tuning.

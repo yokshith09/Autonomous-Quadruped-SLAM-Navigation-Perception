@@ -285,6 +285,25 @@ def test_a_longer_way_round_to_a_room_is_followed_but_not_for_ever():
     assert a.room_goal != goal and t <= ROOM_GOAL_MAX_S + 11.0             # ...but the room is given up in time
 
 
+def test_no_room_or_target_where_it_was_boxed_in():
+    # Run 161134: stuck 100 s in a corner; a 1.6 m2 "room" 0.75 m from there was chosen twice more (134 s, 312 s).
+    from agents.bus import MessageBus, PoseMsg
+    from agents.coverage_agent import CoverageAgent, STUCK_R
+    a = CoverageAgent(MessageBus(), grid_ref=two_rooms())
+    a.return_point, a.route_after = (0.0, 0.0), 0.0
+    a.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    a.select_frontier(1.0)
+    goal = a.room_goal
+    assert goal is not None
+    b = CoverageAgent(MessageBus(), grid_ref=two_rooms())
+    b.return_point, b.route_after, b.stuck_at = (0.0, 0.0), 0.0, [(goal[0] + 0.5, goal[1])]
+    b.on_pose(PoseMsg(timestamp=1.0, x=0.0, y=0.0, yaw=0.0))
+    for t in (1.0, 70.0):                                                  # also after the 60 s of a failed target
+        m = b.select_frontier(t)
+        assert b.room_goal is None
+        assert m is None or math.hypot(m.target_wx - goal[0] - 0.5, m.target_wy - goal[1]) >= STUCK_R
+
+
 def test_each_room_gets_a_share_of_the_time_left():
     from agents.bus import MessageBus, PoseMsg
     from agents.coverage_agent import CoverageAgent

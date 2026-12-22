@@ -955,6 +955,8 @@ def main(argv=None):
                         gave_up, man = [], None
                         frontier.temp_return = True
                         retreat = (pz.x, pz.y, t)
+                        if hasattr(frontier, "stuck_at"):
+                            frontier.stuck_at.append((pz.x, pz.y))     # no room or target here again this run
                         log_event(agent_log, t, "  [RECOVERY] targets given up twice here: backing off along the way it came for "
                                   "up to 20 s, then exploring again")
                 if live and not started:

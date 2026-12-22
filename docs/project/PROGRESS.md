@@ -765,3 +765,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Simulation (8 worlds x 4 runs, 0.25 m/s): batch TK (d7549c0, keep the current target) and RG (this fix) give the same
   table as BK: touches doors 10 in 1 run, laboffice 2 in 1 run, all others 0; 32/32 back home. RG output is identical
   to TK: no simulated world has the longer-way-round case. Robot run pending.
+
+### 2026-12-22 18:30 - robot run 161134 (d7549c0) analysed; boxed-in places remembered
+
+- Run 161134, 582 s, back at the start (own estimate 0.03 m), 44.1 m2 covered of 127.8 m2 mapped, 8 bumps, longest
+  stall 95.7 s, clean exit (389e907 confirmed on the robot). Details and time losses: results section 13.
+- Fix: the place where targets are given up twice is remembered for the run; no room or target within 1.0 m. The
+  corner where it was boxed in for 100 s had been chosen again as a 1.6 m2 room (134 s, 312-359 s).
+- Tried and reverted: keeping the target inside a room (simulation `laboffice` touches 2 -> 29). DECISIONS section C.
+- 154 tests pass; simulation batch SB identical to RG. Not yet on the robot.

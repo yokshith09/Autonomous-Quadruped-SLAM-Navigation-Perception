@@ -315,3 +315,40 @@ deeper among the legs; from 133 s to 171 s at (5.82, -3.65), every turn refused 
 cleared 181 marks at 161 s and turned once round at 171 s, then it drove on. 5903915 (back 10 cm first after a bump)
 removes the forward step; not yet on the robot. The far room at (-1.1, -6.4) was given up at 56 s (no progress); run
 151556 reached it. One run each: these differences are single samples.
+
+## 13. Robot run of commit d7549c0 (22 Dec 2026, lab, 0.25 m/s, 600 s): limo_20261222_161134
+
+Back-out after a bump (5903915), clean exit (389e907), current target kept while the time left shrinks (d7549c0).
+Without the longer-way-round rule for rooms (836ea99). The robot's other uncommitted changes were old run files only.
+
+| | 151556 (460a112) | 154200 (2dd2e9a) | 161134 (d7549c0) |
+|---|---|---|---|
+| End (own estimate) | start, 0.05 m, 593 s | start, 0.04 m, 568 s | start, 0.03 m, 582 s |
+| Driven m | 100.9 | 85.5 | 83.4 |
+| Covered m2 (of mapped free) | 71.3 (137.0) | 64.5 (134.2) | 44.1 (127.8) |
+| Rooms entered (counted as hall) | 5 (2) | 4 (2) | 5 (2; one a 1.6 m2 corner, one "no longer a room" after 1 s) |
+| Scans with a point within 3 cm of the body | 41 | 0 | 65, all at 268-275 s (door edge) |
+| Held turns (bag) / bumps stopped | 5 / 5 | 5 / 2 | 13 / 8 |
+| Longest stall s | 19.1 | 55.1 | 95.7 |
+| Exit | aborted | not checked | clean (no abort in the terminal output) |
+
+Where the time went (log and trajectory; the operator moved the robot by hand once during 64-170 s, time not logged):
+
+| Time s | What | Evidence |
+|---|---|---|
+| 64-170 | Boxed in at (3.9-4.4, -6.6 to -6.75), the south-east corner of room 1 | Came in heading south at x = 3.9 for leftover patches of 1-1.7 m2; 7 new targets in 9 s (64-73 s), turned east, deeper into the corner. Snapshots 0011-0016: low wooden box at the wall, black metal rack, two office-chair star bases and a black table base. 7 of the 8 bumps and 8 of the 13 held turns here, lidar clearance 0.14-0.43 m (the touched parts are below the lidar). Four "given up twice here" recoveries |
+| 134, 312-359 | Sent back to the same corner as a "room" at (3.7, -7.2), 1.6-1.7 m2 of floor | 0.75 m from where it was boxed in. Only the failed targets were marked bad, not where the robot was stuck, and those marks last 60 s |
+| 262-310 | Doorway of the two rooms in the top middle at (1.4, 2.3) | Snapshot 0038: open wooden door, door stop, occupied office chairs. Lidar saw the door edge 0-1.6 cm from the front-right corner while driving at 0.12 m/s (273.5-274.3 s): 5 mm outside the straight path, so allowed. A left turn then pressed the side the lidar cannot see into it (bump 274.3 s, 3 held turns) |
+| 455-548 | The two top-middle rooms "unreachable", then "no progress" | The doorway closed on the map (door, door stop, chairs) |
+| whole run | The hall in the lower left with the aisles never entered | Map: about half of the mapped floor "seen, not explored"; room-first order and the time lost above |
+
+Depth snapshots: the nearest depth in each is 0.47 m (0011, 0014, 0038: 0.465-0.471 m), so the camera sees nothing
+closer than about 0.47 m; the black star-base arm right in front in 0014 has no clear shape in its depth image.
+Going back to look at what was hit therefore needs about 0.4 m of reversing, and black chair bases may still not show.
+
+Changes after this run (simulation, 8 worlds x 4 runs, 0.25 m/s, not robot results):
+
+- Where targets are given up twice (the "backing off" recovery) is remembered for the whole run; no room or target
+  is chosen within 1.0 m of it (`STUCK_R`). Test `test_no_room_or_target_where_it_was_boxed_in`. Batch SB: identical to
+  RG line for line; no simulated run reaches that recovery, so only the test and the next robot run show its effect.
+- Keeping the target inside a room (batch SK) was tried and reverted: `laboffice` touches 2 in 1 run -> 29 in 3 runs.

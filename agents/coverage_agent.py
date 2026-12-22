@@ -29,6 +29,8 @@ START_S = 5.0            # fixed cost of any new target: prefers one long route 
 MIN_GAIN_M2 = 0.25       # less new floor than this is not worth a trip
 MIN_GAIN_PER_M = 0.2     # m2 per metre driven: no long way over explored floor for a small patch at its end
 SWITCH_GAIN = 1.6        # an alternative must be this much better before the current route is dropped
+STUCK_R = 1.0            # no target or room this close to a place where the robot was boxed in (run 161134: a 1.6 m2
+                         # corner 0.75 m from where it was stuck for 100 s was chosen as a room twice more)
 ROOM_MIN_M2 = 1.5        # seen floor that makes a part of the map a room worth entering
 ROOM_MAX_M2 = 30.0       # more floor than this is a hall, covered with the rest, not room by room (simulated lab: a
                          # "room" seen as 7.9 m2 from its door was 77 m2 of hall and took the whole time share)
@@ -161,6 +163,7 @@ class CoverageAgent(FrontierAgent):
         self._fine = [_rays(r, 8 * r) for r in cells]            # to mark floor covered
         self._coarse = [_rays(r, 2 * r) for r in cells]          # to compare routes
         self.bad = []                           # (x, y, time, radius) of targets that could not be reached
+        self.stuck_at = []                      # (x, y) where it was boxed in (ros2_main), for the whole run
         self.target = None                      # (gx, gy)
         self._best = (float("inf"), 0.0)        # least route cost to the target so far, and when
         self._home_t = None
@@ -238,9 +241,9 @@ class CoverageAgent(FrontierAgent):
                 self.target = None
         blocked = np.zeros(occ.shape, np.uint8)
         self.bad = [b for b in self.bad if t - b[2] < 60.0]
-        if self.bad:
+        if self.bad or self.stuck_at:
             wx, wy = g.grid_to_world(cand[:, 0], cand[:, 1])
-            for bx, by, _, br in self.bad:
+            for bx, by, br in [(b[0], b[1], b[3]) for b in self.bad] + [(x, y, STUCK_R) for x, y in self.stuck_at]:
                 m = np.hypot(wx - bx, wy - by) < br
                 blocked[cand[m, 1], cand[m, 0]] = 1
         swept = self._sweep_room(t, p, dist, occ, cand, sx, sy, blocked) if t >= self.route_after else None
@@ -348,7 +351,8 @@ class CoverageAgent(FrontierAgent):
             m[ys - y0, xs - x0] = 1
             i = int(np.argmax(cv2.distanceTransform(m, cv2.DIST_L2, 5)[ys - y0, xs - x0]))      # the widest place
             wx, wy = g.grid_to_world(int(xs[i]), int(ys[i]))
-            if any(math.hypot(wx - bx, wy - by) < 0.8 for bx, by, *_ in self.bad):
+            if (any(math.hypot(wx - bx, wy - by) < 0.8 for bx, by, *_ in self.bad) or
+                    any(math.hypot(wx - x, wy - y) < STUCK_R for x, y in self.stuck_at)):
                 continue
             d = float(dist[ys[i], xs[i]])
             if self.time_left is not None and d / self.speed > max(15.0, self.time_left):

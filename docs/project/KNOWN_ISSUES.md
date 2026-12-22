@@ -132,6 +132,14 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - A room can be given up when the way to it is long and keeps changing. Run 154200 gave the far room up at 56 s
   while following a longer way round (fixed 22 Dec evening: the 20 s progress clock restarts when the way gets more
   than 1 m longer; at most 120 s per room). No simulated world has this case; not yet run on the robot.
+- Run 161134 (d7549c0): 100 s boxed in a corner among a low box, a black rack and chair star bases (64-170 s),
+  entered for leftover patches of 1-1.7 m2; then sent back there as a 1.6 m2 "room" (fixed 22 Dec evening: where
+  targets are given up twice is remembered for the whole run, no room or target within 1.0 m). The hall in the lower
+  left (about half the mapped floor) was not entered: rooms go first and the time was lost in the corner.
+- The safety check lets the body pass 5 mm from a thing beside its path (EXEC_MARGIN, needed for 65 cm doorways). Run
+  161134 slid along an open door edge at 0-1.6 cm (273.5-274.3 s) and then turned its unseen side into it.
+- The depth camera gives nothing nearer than about 0.47 m (nearest depth in snapshots 0011, 0014, 0038 of run 161134:
+  0.465-0.471 m): a thing just hit is not seen until the robot has backed off about 0.4 m.
 - Aisles of the hall between rows of cantilever chairs were not entered in runs 151556 and 154200: the chair tube
   bases block them on the map. Whether the robot fits is not measured.
 - A low box (9 cm) seen from one side only can still be grazed at its unseen far corner (simulation: 1 of 4 runs of
