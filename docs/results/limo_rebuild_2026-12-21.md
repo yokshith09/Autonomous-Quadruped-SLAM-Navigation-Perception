@@ -242,3 +242,28 @@ six five-star office chairs (centre post seen by the lidar, low arms by the came
 The office-chair touches are the same in both versions: the first comes at 42-44 s, curving past a chair whose wheel no
 sensor sees, before anything changed here acts. **Not solved.** In the simulator a body that overlaps an obstacle can
 never move again (the 255 s); the robot can back out. The held-curve stop shortens the push on the robot (replay above).
+
+**Chair arms erased from the camera map (found after the table above).** In the simulated chair world the camera map
+showed most arm cells as free floor: a 3 cm arm gives one or two depth points in its 5 cm cell, under the 3 points a
+cell needs (`min_points`, 21 Dec, against stray edge pixels), while the floor beside it in the same cell cleared it. Rule:
+floor points no longer clear a cell that has an obstacle point in the same frame (`core/depth.py` `CameraLayer.update`).
+The simulator now also gives no depth on black wheels (as the robot's camera on the rover of run 112426), instead of
+showing the floor through them.
+
+Real depth snapshots rebuilt into the camera map, without / with the rule: camera cells 596 / 625 (run 134742), 274 / 278
+(135921), 411 / 430 (112426); floor reachable from the start unchanged (92.8 / 92.7, 89.7 / 89.7, 92.5 / 92.5 m2): no
+doorway closed.
+
+Simulation with the rule (black wheels give no depth), hard mode, 0.25 m/s, 300 s, 4 runs each:
+
+| World | Touches (runs) | Rooms entered | Back within 0.10 m | Longest stall s |
+|---|---|---|---|---|
+| laboffice | 2 (1) (before the rule: 51 (3), one stall of 255 s) | 01111 11111 11011 10111 | 4/4 | 18 |
+| labrover | 0 | 01111 11111 11111 11111 | 4/4 | 17 |
+| lab | 0 | 01111 10111 10111 10111 | 4/4 | 19 |
+| labchairs | 0 | 01111 10111 10111 10111 | 4/4 | 16 |
+| rooms6 | 0 | 1111100 (all 4) | 4/4 | 11 |
+| doors | 10 (1): the 9 cm box of section 9, same run | 111 (all 4) | 4/4 | 19 |
+| halfdoor, side_doors, legs | 0 | all | 12/12 | 20 |
+| people | 0 | 111 (all 4) | 3/4 | 20 |
+| trap | 0 | 1 (all 4) | 3/4 | 15 |

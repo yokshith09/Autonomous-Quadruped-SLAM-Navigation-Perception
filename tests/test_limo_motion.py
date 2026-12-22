@@ -306,6 +306,23 @@ def test_flying_pixels_at_an_edge_are_dropped():
     assert np.count_nonzero((z > 0.85) & (z < 1.75)) == 0 and np.count_nonzero(z < 0.85) == 60 * 40
 
 
+def test_floor_beside_a_thin_arm_does_not_erase_it():
+    # Run 134742: a 3 cm chair arm gives 1-2 depth points in its 5 cm cell, the floor beside it many.
+    from core.depth import CameraLayer
+    from core.grid import BayesianOccupancyGrid
+    g = BayesianOccupancyGrid(-2.0, 2.0, -2.0, 2.0, 0.05)
+    c = CameraLayer(g.grid_log_odds.shape)
+    arm = np.array([[1.012, 0.012], [1.013, 0.03]])
+    floor = np.column_stack([np.linspace(1.001, 1.049, 10), np.full(10, 0.04)])
+    for t in range(6):
+        c.update(g, arm, np.vstack([floor, [[0.52, 0.52]]]), t=float(t), min_points=3)
+    gx, gy = g.world_to_grid(1.01, 0.01)
+    fx, fy = g.world_to_grid(0.52, 0.52)
+    assert c.L[gy, gx] == 0.0 and c.L[fy, fx] < 0.0             # not cleared, not marked; open floor still cleared
+    c.update(g, np.vstack([arm, arm]), floor, t=7.0, min_points=3)
+    assert c.L[gy, gx] > 0.0
+
+
 def test_stray_depth_points_draw_no_obstacle():
     from core.depth import CameraLayer
     from core.grid import BayesianOccupancyGrid

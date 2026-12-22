@@ -221,6 +221,7 @@ def _depth(g, x, y, yaw, half, discs, w, h, f, cam_x, cam_h, pitch, low_top, glo
         a = yaw + math.atan2(lx, math.cos(pitch))
         rt = _ray(g, ox, oy, a, half, 6.0, 1, discs)         # tall
         gl = _ray(g, ox, oy, a, half, 6.0, 2, discs)         # tall or low
+        ru = _ray(g, ox, oy, a, half, 6.0, 3, discs)         # anything: black wheels too
         for v in range(h):
             dn = (v - h / 2) / f
             fwd = math.cos(pitch) - dn * math.sin(pitch)     # per metre of depth, camera pitched down by `pitch`
@@ -243,6 +244,10 @@ def _depth(g, x, y, yaw, half, discs, w, h, f, cam_x, cam_h, pitch, low_top, glo
                         z = min(z, zt)
             if rt < np.inf and cam_h - (rt / hz) * down >= 0:
                 z = min(z, rt / hz)
+            # Black wheels (7 cm) return no depth: the floor behind them stays unseen, as on the robot (rover of run
+            # 112426), instead of being seen through them.
+            if ru < gl and z * hz >= ru and 0.0 <= cam_h - (ru / hz) * down <= 0.07:
+                z = 0.0
             out[v, u] = z if z < 6.0 else 0.0
     return out
 

@@ -721,3 +721,11 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   on a new run), `evaluation/limo_sim.py` (office chair, `laboffice`).
 - Checks: 150 tests; held-curve replay on 25 robot bags; simulation table in the results file section 10. Office-chair
   touches are not solved (same in both versions). **Not run on the robot yet.**
+
+## 2026-12-22 (night) - LIMO: chair arms kept in the camera map
+
+- Cause of the office-chair touches found in simulation: thin arms gave fewer depth points per cell than `min_points` and
+  the floor beside them cleared the cell. Floor points no longer clear a cell with an obstacle point in the same frame.
+- Simulator: black wheels give no depth (was: floor seen through them).
+- Checks: 151 tests; real depth snapshots of 3 robot runs (no doorway closed); simulation 11 worlds x 4 runs: office
+  chairs 2 touches in 1 run (was 51 in 3), other worlds 0 except the known 9 cm box. **Not run on the robot yet.**

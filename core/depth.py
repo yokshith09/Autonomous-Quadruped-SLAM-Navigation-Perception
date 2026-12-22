@@ -148,15 +148,26 @@ class CameraLayer:
 
     def update(self, grid, obstacle_w, floor_w, t=0.0, min_points=1):
         """min_points: obstacle points a cell needs in one frame. Depth cameras give stray points at the edges of things
-        (a door post drew marks 15 cm into the free doorway); a real object fills a cell with a dozen."""
+        (a door post drew marks 15 cm into the free doorway); a real object fills a cell with a dozen.
+        Floor points do not clear a cell that has an obstacle point in the same frame: a 3 cm black chair arm gives one
+        or two points in its 5 cm cell and the floor beside it many, so the arm was erased (robot run
+        limo_20261222_134742; simulation laboffice: 51 touches in 3 of 4 runs, 2 in 1 with this rule)."""
         fv = self.first_view_since_seen.reshape(-1)
-        for pts, delta in ((floor_w, self.MISS), (obstacle_w, self.HIT)):
+
+        def cells_of(pts):
             if len(pts) == 0:
-                continue
+                return np.zeros(0, int), np.zeros(0, int)
             gx = np.floor((pts[:, 0] - grid.x_min) / grid.res).astype(int)
             gy = np.floor((pts[:, 1] - grid.y_min) / grid.res).astype(int)
             ok = (gx >= 0) & (gx < grid.width) & (gy >= 0) & (gy < grid.height)
-            cells, n = np.unique(gy[ok] * grid.width + gx[ok], return_counts=True)   # one update per cell per frame
+            return np.unique(gy[ok] * grid.width + gx[ok], return_counts=True)   # one update per cell per frame
+
+        obs, n_obs = cells_of(obstacle_w)
+        free, _ = cells_of(floor_w)
+        free = free[~np.isin(free, obs)]
+        for cells, n, delta in ((free, None, self.MISS), (obs, n_obs, self.HIT)):
+            if len(cells) == 0:
+                continue
             if delta > 0:
                 cells = cells[n >= min_points]
             flat = self.L.reshape(-1)
