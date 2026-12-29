@@ -139,6 +139,7 @@ class RunTelemetry:
         os.makedirs(self.dir, exist_ok=True)
         self.argv = list(argv if argv is not None else sys.argv)
         self.wall_start = time.time()
+        self.git = git_info()  # at the start: a commit made while the run goes on is not the code that ran
         self.lat = {}                 # agent name -> [ms]
         self.calls = Counter()
         self.err0 = {}
@@ -409,7 +410,7 @@ class RunTelemetry:
         with open(os.path.join(self.dir, "manifest.json"), "w", encoding="utf-8") as f:
             json.dump({
                 "run_id": self.run_id, "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.wall_start)),
-                "command": " ".join(self.argv), "git": git_info(), "python": sys.version.split()[0],
+                "command": " ".join(self.argv), "git": self.git, "python": sys.version.split()[0],
                 "platform": platform.platform(), "cpu": ctx.get("cpu_name"), "gpu": gpu_info(),
                 "config": ctx.get("config", {}),
                 "ground_truth": "CoppeliaSim /Base pose every control step (used for scoring only)",

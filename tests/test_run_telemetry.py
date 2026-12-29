@@ -94,6 +94,27 @@ def test_finalize_end_to_end():
         json.load(open(os.path.join(tel.dir, "manifest.json"), encoding="utf-8"))
 
 
+def test_manifest_records_the_commit_the_run_started_on(monkeypatch):
+    # Run 20261229_235714 started on 55e9bd0; its manifest said a6be93f, a docs commit made while it ran.
+    import evaluation.run_telemetry as rt
+    head = {"commit": "start", "uncommitted_changes": False}
+    monkeypatch.setattr(rt, "git_info", lambda: dict(head))
+    with tempfile.TemporaryDirectory() as d:
+        tel = RunTelemetry(out_root=d, argv=["test"])
+        head.update(commit="later", uncommitted_changes=True)   # committed while the run goes on
+
+        class Bus:
+            def subscribe(self, *a):
+                pass
+
+        a = _Agent("SLAMAgent")
+        tel.attach(Bus(), [a])
+        gt = straight(n=101, length=1.0)
+        tel.finalize(agents=[a], gt=gt, est=gt.copy(), times=np.arange(len(gt)) * 0.05, grid_metrics=None,
+                     ctx={"end_reason": "test"})
+        git = json.load(open(os.path.join(tel.dir, "manifest.json"), encoding="utf-8"))["git"]
+        assert git == {"commit": "start", "uncommitted_changes": False}
+
 def test_extra_warnings():
     cap = extra_warnings({"end_reason": "timeout (10s) before all frontiers were cleared", "task_success": False}, {"icp_acceptance_pct": 20.0})
     assert len(cap) == 2 and "not by mission completion" in cap[0]

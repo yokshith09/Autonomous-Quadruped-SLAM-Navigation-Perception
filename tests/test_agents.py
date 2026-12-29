@@ -1532,6 +1532,13 @@ def test_boxed_in_robot_looks_at_a_frontier_before_retiring_it():
     print("PASSED")
 
 
+def test_scene_2_explores_without_route_points():
+    """Owner, 29 Dec: scene 2 explores the whole floor and passes through the building without target points."""
+    import json
+    path = os.path.join(os.path.dirname(__file__), "..", "config", "scenes", "searchrescuescene.json")
+    scene = json.load(open(path, encoding="utf-8"))
+    assert not scene.get("route") and not scene.get("route_required")
+
 if __name__ == "__main__":
     print("=== RUNNING MULTI-AGENT STACK UNIT TESTS ===")
     test_message_bus()

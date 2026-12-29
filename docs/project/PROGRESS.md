@@ -486,3 +486,14 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   14.6 cm (error 3.6 -> 13.0 cm, repaired within seconds). Too rare to show in a replay mean; `KNOWN_ISSUES.md` 3.
 - Next (live only): a scan band that stops lower, or levelled scans with the roll/pitch fed per frame, then compare the
   walking ICP residual (16.6 mm now) before judging ATE. Analysis scripts are outside the repo (scratchpad).
+
+## 2026-12-30 - 90 deg locked (D37), scene 2 without route points (D38)
+
+- Seeded replays, scene 1, same code c0165cf: 90 deg 223030 mean 12.8 cm (14.15 / 10.76 / 12.55 / 13.82), 60 deg
+  231301 mean 16.8 cm (18.15 / 12.15 / 16.87 / 19.93). Owner chose to lock 90 deg and finish the result runs (D37).
+- The 90 deg repeat 20261229_235714 is identical to 223030 (0.000000 m at every step): headless runs repeat, so the
+  spread comes from seeded replays, not from repeat runs.
+- Manifest commit is now read at the start of a run (test first); the repeat's manifest had recorded a docs commit
+  made while it ran.
+- Scene 2 profile: route and route_required renamed to `*_v3_2026-11-15` (history), so scene 2 explores without
+  target points (D38, test first). 106 tests pass.
