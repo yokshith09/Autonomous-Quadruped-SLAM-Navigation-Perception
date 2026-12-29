@@ -497,3 +497,14 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   made while it ran.
 - Scene 2 profile: route and route_required renamed to `*_v3_2026-11-15` (history), so scene 2 explores without
   target points (D38, test first). 106 tests pass.
+
+## 2026-12-30 - contact check could not see the legs or body (live positive test)
+
+- The scoring contact check (`core/robot.py` `setup_contact_check`, `sim.checkCollision`) only checks shapes flagged
+  collidable. On the robot only the 3 Kinect shapes are; the body and legs are not. In scene 1 only 39 of 82 scene
+  shapes are (not the outer walls). So "0 collisions" in every run so far could not count a leg or body contact.
+- Live positive test (robot placed inside obstacles in the stopped scene 2, then restored to its exact pose): old code
+  0 of 3 contacts (Wall_Right at (2.50, 3.95), ConcreteBlocks at (0.74, 1.38), Rubble at (-2.80, 1.20)); new code 3 of
+  3, and no contact at the start pose. Wall_Left starts 0.6 m up and Target 0.55 m up: no contact there is right.
+- Fix: both collections are created with option 1, which overrides each shape's collidable flag (collision queries
+  only; physics uses 'respondable'). Collision counts of runs before this commit are not evidence of no contact.
