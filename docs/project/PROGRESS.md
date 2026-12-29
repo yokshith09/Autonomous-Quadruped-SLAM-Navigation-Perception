@@ -788,3 +788,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - 29 Dec, LIMO (branch `wip/limo-bump-marks`): full simulator batch for `f322a91`: 8 worlds identical to the baseline,
   `pocket` seed 0 touches 57 to 29, stall unchanged (181.5 s). Tried a retrace escape (drive the own path backwards);
   no improvement, reverted. Tables: section 15 of `docs/results/limo_rebuild_2026-12-21.md`. 155 tests pass.
+
+### 2026-12-29 - correction and merge
+
+- Correction of the 29 Dec entry "an overlapping body cannot move there": the simulated body backs off 2-4 cm after each
+  touch (trajectory of `pocket` seed 0); it stays because camera, map and bump marks surround it.
+- `wip/limo-bump-marks` (f322a91 + 9b577c5) merged into `limo-ros2-robot`: 8-world batch identical to SB, `pocket` seed 0
+  touches 57 -> 29. Retrace escape rejected (results section 15).

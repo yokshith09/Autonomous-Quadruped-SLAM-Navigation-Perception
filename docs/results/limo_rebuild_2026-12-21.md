@@ -369,8 +369,8 @@ doorway with a door leaf of 0.75 m and a door stop no sensor sees. `python -m ev
 - Room 2 behind a half-open door was not entered in 7 of 8 runs, as the two top-middle rooms of run 161134.
 - Run 0 (80 deg): coverage had ended at 130 s and the robot was on its way home when it touched. On the way home the
   "given up twice here" back-off is switched off (`ros2_main.py`: `not force_return`), so four "no way" give-ups at the
-  same place (145.7-197.3 s) started no back-off. In the simulator a body that overlaps an obstacle cannot move at all,
-  so the 181 s stall says nothing about the robot, which can back out.
+  same place (145.7-197.3 s) started no back-off. (Corrected 29 Dec: an earlier version said the simulated body cannot
+  move after a touch. The trajectory shows it backs off 2-4 cm each time; it stays because its own marks surround it.)
 - No run reached the "given up twice" back-off, so `2658ea9` is still exercised only by its unit test.
 
 ## 15. Kept bump marks (`f322a91`) and a rejected retrace escape (29 Dec 2026). **Not robot results**
@@ -403,5 +403,5 @@ World `pocket` (seeds 1-3: 0 touches and home in all three columns):
 **Retrace escape, rejected and reverted.** After two give-ups in one place (also on the way home) the robot drove the
 last 0.6 m of its own path backwards. Seed 0 did not improve. A trace of the first retrace showed camera marks behind,
 map marks beside and bump marks ahead within a few cm of the body, so the safety check refused its first turn. The
-stall starts at the contacts of 131.5 s, and an overlapping body cannot move in this simulator (section 14), so
-`pocket` seed 0 cannot test a way out after the touch. What would help there is not touching the unseen wheel.
+stall starts at the contacts of 131.5 s; after them the body moves only 2-4 cm at a time, boxed in by its own marks
+(correction of section 14, 29 Dec). What would help there is not touching the unseen wheel.
