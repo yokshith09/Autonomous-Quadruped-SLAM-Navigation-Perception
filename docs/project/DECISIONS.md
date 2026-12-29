@@ -81,6 +81,9 @@ All were replay- or live-tested. Source: `PROGRESS.md`, `RESEARCH.md`, memory `a
 - F84 alternatives (2026-12-29, replays of 8 scene 1 + 9 scene 2 x 3 seeds): matching against the first keyframe
   instead of scan-to-scan (means 19.9 -> 23.7 / 22.0 -> 24.0 cm); holding position whenever standing, also against
   a submap (scene 2 run 115832 14.6 -> 29.2 cm: standing ICP against a submap lowers the error).
+- Huber-weighted point-to-line ICP, k = 1 cm (2026-12-30, 90 deg runs 223030 / 222409, 4 seeds each): more matches
+  accepted (34.7 -> 44.2 %) but mean ATE 12.8 -> 20.2 / 8.2 -> 14.3 cm; walking scans misfit the map for a reason a
+  kernel does not remove (`PROGRESS.md` 2026-12-30).
 - Detectors (YOLO etc.) for objects were dropped; the team's own model is a separate project (memory `detector_plan`).
 
 **Lesson recorded:** the front end is limited by the 60-degree sliced camera; drift is only repaired by closures.
