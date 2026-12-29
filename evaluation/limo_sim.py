@@ -176,6 +176,23 @@ def world(name, rng):
         w.chair(1.2, 0.8)
         w.chair(1.2, -1.4)
         return w, (0.0, 0.0, 0.0), {"room": (-2.5, -2.5, 3, 2.5)}
+    if name == "pocket":      # modelled on robot run limo_20261222_161134 (not a copy of its map): a corner with office
+                              # chairs and a low box at the wall (boxed in 64-170 s), and a second room behind a 0.80 m
+                              # doorway with a door open 80 deg and a door stop no sensor sees (touched at 262-310 s)
+        for a in ((-1, -2, 10, -2), (-1, 2, 10, 2), (-1, -2, -1, 2), (10, -2, 10, 2)):
+            w.wall(*a)
+        w.wall(6.0, -2.0, 6.0, 0.6)
+        w.wall(6.0, 1.4, 6.0, 2.0)
+        for k in range(16):                               # the door leaf, 0.75 m, hinged at (6.0, 1.4), 4 cm thick
+            q = 0.75 * k / 15
+            hx, hy = 6.0 + q * math.cos(math.radians(-10)), 1.4 + q * math.sin(math.radians(-10))
+            w.box(hx - 0.02, hy - 0.02, hx + 0.02, hy + 0.02)
+        w.box(6.72, 1.24, 6.77, 1.29, UNSEEN)             # the door stop under the leaf's end
+        w.box(4.2, -1.95, 5.9, -1.65, LOW)                # low box along the wall in the corner
+        for k, (cx, cy) in enumerate(((4.5, -1.15), (5.35, -1.25), (4.9, -0.45), (5.4, 1.55), (5.3, 0.25))):
+            w.office_chair(cx, cy, turn=0.5 * k)
+        w.chair(8.5, -1.2)
+        return w, (0.0, 0.0, 0.0), {"room1": (-1, -2, 6, 2), "corner": (4.0, -2, 6, -0.6), "room2": (6, -2, 10, 2)}
     raise SystemExit(f"unknown world {name}")
 
 

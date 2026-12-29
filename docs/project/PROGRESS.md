@@ -774,3 +774,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   corner where it was boxed in for 100 s had been chosen again as a 1.6 m2 room (134 s, 312-359 s).
 - Tried and reverted: keeping the target inside a room (simulation `laboffice` touches 2 -> 29). DECISIONS section C.
 - 154 tests pass; simulation batch SB identical to RG. Not yet on the robot.
+
+### 2026-12-29 - LIMO simulator: world `pocket` (task L-S1)
+
+- Added `pocket` to `evaluation/limo_sim.py`: modelled on run 161134 (corner with office chairs and a low box; second
+  room behind a 0.80 m doorway with a door open 80 deg and a door stop no sensor sees). Results: section 14 of
+  `docs/results/limo_rebuild_2026-12-21.md`. 8 runs (door at 70 and 80 deg): room 2 entered in 1; one run touched an
+  unseen chair wheel while turning on the spot on its way home.
+- Found: on the way home the "given up twice" back-off is off (`not force_return` in `ros2_main.py`). Not changed: the
+  simulator cannot show whether a back-off would help (an overlapping body cannot move there).
+- 154 tests pass. No change to the robot code.

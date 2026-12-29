@@ -352,3 +352,23 @@ Changes after this run (simulation, 8 worlds x 4 runs, 0.25 m/s, not robot resul
   is chosen within 1.0 m of it (`STUCK_R`). Test `test_no_room_or_target_where_it_was_boxed_in`. Batch SB: identical to
   RG line for line; no simulated run reaches that recovery, so only the test and the next robot run show its effect.
 - Keeping the target inside a room (batch SK) was tried and reverted: `laboffice` touches 2 in 1 run -> 29 in 3 runs.
+
+## 14. Simulation world `pocket` (29 Dec 2026). **Not robot results**
+
+Modelled on robot run 161134, not a copy of its map (the run's map shows the corner as almost all free floor: the
+lidar saw only a few small spots there, so the places of the chair arms and wheels are not known). Room 1 (7 x 4 m) has
+a corner with three office chairs and a low box along the wall; five office chairs in all. Room 2 is behind a 0.80 m
+doorway with a door leaf of 0.75 m and a door stop no sensor sees. `python -m evaluation.limo_sim pocket --seeds 4
+--hard --speed 0.25 --max-time 300`, commit 32e6dc7 + this world:
+
+| Door open | Runs | Touches (runs) | Room 2 entered | Back home | Notes |
+|---|---|---|---|---|---|
+| 70 deg (0.54 m left between leaf and frame) | 4 | 0 (0) | 1 of 4 | 4 of 4, at 153-202 s | the doorway is closed on the planner's map; "no uncovered floor left" |
+| 80 deg (0.67 m) | 4 | 57 (1) | 0 of 4 | 3 of 4, at 154-170 s | run 0: turning on the spot at (5.31, -0.67) into a chair wheel no sensor sees, 131.5 s |
+
+- Room 2 behind a half-open door was not entered in 7 of 8 runs, as the two top-middle rooms of run 161134.
+- Run 0 (80 deg): coverage had ended at 130 s and the robot was on its way home when it touched. On the way home the
+  "given up twice here" back-off is switched off (`ros2_main.py`: `not force_return`), so four "no way" give-ups at the
+  same place (145.7-197.3 s) started no back-off. In the simulator a body that overlaps an obstacle cannot move at all,
+  so the 181 s stall says nothing about the robot, which can back out.
+- No run reached the "given up twice" back-off, so `2658ea9` is still exercised only by its unit test.

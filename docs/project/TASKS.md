@@ -63,8 +63,10 @@ runs of this version: 0.25 m/s with `--max-time 600` (all rooms), then 0.25 m/s 
 **[owner]** robot run of the held-curve / back-off version.
 22 Dec 2026 (night): runs 151556, 154200, 161134 evaluated (sections 11-13). Pushed, not yet on the robot: `836ea99`
 (longer way round to a room), `2658ea9` (no room or target where it was boxed in). LIMO simulator (`evaluation/limo_sim.py`)
-open items: L-S1 add worlds for the robot-run failures (a cluttered corner pocket, a doorway with an open door and a door
-stop) so these fixes can be checked before robot runs; L-S2 the 9 cm box grazed in `doors` (1 of 4 runs); L-S3 chair
+open items: L-S1 add worlds for the robot-run failures: done 29 Dec as `pocket` (results section 14), but no simulated run
+reaches the "given up twice" back-off yet; L-S6 a body that overlaps an obstacle cannot move in the simulator (the
+robot can back out), so stalls after a touch are not realistic; L-S7 no back-off when boxed in on the way home
+(`not force_return`); L-S8 rooms behind a half-open door are not entered (7 of 8 `pocket` runs); L-S2 the 9 cm box grazed in `doors` (1 of 4 runs); L-S3 chair
 wheels no sensor sees (`laboffice`, 2 touches in 1 of 4 runs); L-S4 the hall left unexplored when rooms take the time
 (rooms-first order); L-S5 passing 5 mm beside things (EXEC_MARGIN) along door edges. **[owner]** next robot run, aisle gap
 measurement, memory between runs (yes/no).
