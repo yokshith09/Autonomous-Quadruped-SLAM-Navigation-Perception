@@ -784,3 +784,7 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Found: on the way home the "given up twice" back-off is off (`not force_return` in `ros2_main.py`). Not changed: the
   simulator cannot show whether a back-off would help (an overlapping body cannot move there).
 - 154 tests pass. No change to the robot code.
+
+- 29 Dec, LIMO (branch `wip/limo-bump-marks`): full simulator batch for `f322a91`: 8 worlds identical to the baseline,
+  `pocket` seed 0 touches 57 to 29, stall unchanged (181.5 s). Tried a retrace escape (drive the own path backwards);
+  no improvement, reverted. Tables: section 15 of `docs/results/limo_rebuild_2026-12-21.md`. 155 tests pass.

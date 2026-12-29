@@ -372,3 +372,36 @@ doorway with a door leaf of 0.75 m and a door stop no sensor sees. `python -m ev
   same place (145.7-197.3 s) started no back-off. In the simulator a body that overlaps an obstacle cannot move at all,
   so the 181 s stall says nothing about the robot, which can back out.
 - No run reached the "given up twice" back-off, so `2658ea9` is still exercised only by its unit test.
+
+## 15. Kept bump marks (`f322a91`) and a rejected retrace escape (29 Dec 2026). **Not robot results**
+
+`--hard --speed 0.25`, 4 seeds per world. Sources: `runs/sim/BM.txt`, `BM_pocket.txt`, `RT_pocket.txt`; baselines
+`SB.txt`, `PK_new.txt` (git-ignored).
+
+8 worlds: every row of `BM.txt` (with `f322a91`) is identical to `SB.txt` (without).
+
+| world | touches | runs with touches | home | mean stall s | max stall s | rooms entered |
+|---|---|---|---|---|---|---|
+| doors | 10 | 1 | 4/4 | 16.8 | 19.0 | 12/12 |
+| lab | 0 | 0 | 4/4 | 9.6 | 18.8 | 16/20 |
+| labchairs | 0 | 0 | 4/4 | 9.8 | 16.5 | 16/20 |
+| laboffice | 2 | 1 | 4/4 | 9.5 | 13.6 | 17/20 |
+| labrover | 0 | 0 | 4/4 | 8.0 | 8.6 | 19/20 |
+| legs | 0 | 0 | 4/4 | 15.1 | 19.9 | 4/4 |
+| people | 0 | 0 | 4/4 | 15.7 | 17.8 | 12/12 |
+| trap | 0 | 0 | 4/4 | 13.0 | 14.6 | 4/4 |
+
+World `pocket` (seeds 1-3: 0 touches and home in all three columns):
+
+| `pocket` | before (`PK_new`) | `f322a91` (`BM_pocket`) | `f322a91` + retrace (`RT_pocket`) |
+|---|---|---|---|
+| seed 0 touches | 57 | 29 | 27 |
+| seed 0 walked_into | 0 | 4 | 2 |
+| seed 0 stall s | 181.5 | 181.5 | 181.5 |
+| seed 0 home | no | no | no |
+
+**Retrace escape, rejected and reverted.** After two give-ups in one place (also on the way home) the robot drove the
+last 0.6 m of its own path backwards. Seed 0 did not improve. A trace of the first retrace showed camera marks behind,
+map marks beside and bump marks ahead within a few cm of the body, so the safety check refused its first turn. The
+stall starts at the contacts of 131.5 s, and an overlapping body cannot move in this simulator (section 14), so
+`pocket` seed 0 cannot test a way out after the touch. What would help there is not touching the unseen wheel.
