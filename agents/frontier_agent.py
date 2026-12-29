@@ -61,6 +61,8 @@ UNKNOWN_SPECK_CELLS = 7   # unknown patches narrower than this (0.35 m) are sens
 RETIRE_RADIUS = 6.0      # cells (0.3 m): a retired frontier also covers its cluster's medoid drifting as it shrinks
 FAIL_RADIUS_M = 0.6       # failures this close together are the same place (rescue run 12: points 0.25-0.5 m apart)
 COMMIT_PROGRESS_M = 0.25  # a committed target is kept while the walking distance to it shrinks by this much ...
+BOXED_IN_CELLS = 400        # this many viewpoint cells (1 m^2) or fewer: the robot has nowhere else to look from
+VIEW_CONE_RAD = 0.65        # a frontier within this angle of the heading is in the camera's view
 DOOR_MAX_FAILS = 2           # doorway transits ending stuck or unreachable before that doorway is skipped
 DOOR_TURN_COST_M = 1.5      # a doorway straight behind the robot counts this much further than one ahead
 PATROL_STEP = 8             # cells (0.40 m) between candidate patrol points
@@ -440,13 +442,23 @@ class FrontierAgent(BaseAgent):
         if self.committed_target is not None:
             cwx, cwy = self.grid.grid_to_world(self.committed_target[0], self.committed_target[1])
             if math.hypot(cwx - rx, cwy - ry) < 0.40:
-                if self.committed_doorway is not None:
+                raw = self.committed_frontier
+                fwx, fwy = self.grid.grid_to_world(*raw) if raw is not None else (cwx, cwy)
+                # Boxed in, a viewpoint can be where the robot already stands, with the frontier behind it (--depth-fov 90
+                # start: retired unseen, mission complete at 7 s). Head for the frontier first: the walker turns to it.
+                if (raw is not None and raw != self.committed_target
+                        and np.count_nonzero(np.isfinite(view_map)) <= BOXED_IN_CELLS
+                        and abs(norm_angle(math.atan2(fwy - ry, fwx - rx) - r_yaw)) > VIEW_CONE_RAD):
+                    self.committed_target = raw
+                    self._start_commitment(current_time)
+                elif self.committed_doorway is not None:
                     self.visited_doorways.add(self.committed_doorway)
                     self.committed_doorway = None
                     print(f"  [FRONTIER] Successfully transited through doorway to ({cwx:.2f}, {cwy:.2f})")
+                    self.committed_target = None
                 else:
                     self._retire_committed(limit=1)  # stood at its viewpoint; whatever is still unknown there is unobservable
-                self.committed_target = None
+                    self.committed_target = None
 
         # Detect current room
         room_labels = self.latest_grid_msg.room_labels if self.latest_grid_msg else None
@@ -550,7 +562,7 @@ class FrontierAgent(BaseAgent):
                             fwx, fwy = self.grid.grid_to_world(fgx, fgy)
                             ang_err = abs(norm_angle(math.atan2(fwy - ry, fwx - rx) - r_yaw))
                             f_geo, f_nav = self._query_geodesic_dist(view_map, fgx, fgy, search_radius=5 + standoff_cells)
-                            if ang_err <= 0.65 and np.isfinite(f_geo) and f_geo >= 0.35:
+                            if ang_err <= VIEW_CONE_RAD and np.isfinite(f_geo) and f_geo >= 0.35:
                                 best_slide_d = d_shift
                                 best_slide = (f_nav[0], f_nav[1], fwx, fwy, farea, (fgx, fgy))
                     if best_slide is not None:
@@ -595,7 +607,7 @@ class FrontierAgent(BaseAgent):
             self._raw_of[nav_cell] = (gx, gy)
             candidates.append(((nav_cell[0], nav_cell[1], area), geo_dist))
 
-        if not candidates and int(np.count_nonzero(np.isfinite(view_map))) > 400:
+        if not candidates and int(np.count_nonzero(np.isfinite(view_map))) > BOXED_IN_CELLS:
             # Robot has room to stand clear of unknown space (>1 m^2 of viewpoints) yet no frontier can be viewed:
             # exploration is done. (Counting all reachable cells ended rescue run 10 in its first second: a narrow
             # first view of the floor has no cell STANDOFF_M clear of unknown space.)

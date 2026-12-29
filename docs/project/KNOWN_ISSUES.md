@@ -34,6 +34,8 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 
 ## 3. Accuracy and behaviour limits
 
+- **A boxed-in start depends on looking round.** The robot turns only by following a path; a frontier with no viewpoint
+  away from where it stands is reached by walking towards it (F85). Verified on a saved map only, not yet live.
 - **Error grows on open floor.** Only ~26 % of scans pass the odometry gate in scene 2 (98 % of rejections are that
   gate); position then rests on leg odometry. Scene 2 ATE ~11 cm for ~17 min, 28.8 cm at 40 min. ATE < 11 cm over 40 min
   is not reachable with the current sensing (`PROGRESS.md` 11-15 analysis).

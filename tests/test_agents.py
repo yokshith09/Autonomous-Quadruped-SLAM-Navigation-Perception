@@ -1504,6 +1504,34 @@ def test_boxed_in_fallback_does_not_reselect_an_unreachable_frontier():
     print("PASSED")
 
 
+def test_boxed_in_robot_looks_at_a_frontier_before_retiring_it():
+    """Live run 20261229_220745 (--depth-fov 90): the only frontier with a viewpoint lay behind the robot and the viewpoint
+    was where it stood, so it counted as reached and was retired unseen; MISSION_COMPLETE at 7 s."""
+    print("Running test_boxed_in_robot_looks_at_a_frontier_before_retiring_it...", end=" ")
+    from agents import PlanningAgent
+    grid = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, 0.05)
+    lo = grid.grid_log_odds
+    lo[:] = 3.0                                           # everything known and solid, except:
+    (a, b), (c, d) = grid.world_to_grid(-0.6, -0.5), grid.world_to_grid(0.8, 0.5)
+    lo[b:d, a:c] = -2.0                                   # a small floor round the robot
+    lo[b:d, grid.world_to_grid(-1.2, 0.0)[0]:a] = 0.0     # not seen yet: behind the robot, which faces east
+    bus = MessageBus()
+    fa = FrontierAgent(bus, grid_ref=grid)
+    planning = PlanningAgent(bus, grid_ref=grid)
+    fa.initialize()
+    planning.initialize()
+    bus.publish("pose/state", PoseMsg(timestamp=0.0, x=0.0, y=0.0, yaw=0.0))
+    first = fa.select_frontier(current_time=0.0)
+    assert math.hypot(first.target_wx, first.target_wy) < 0.4, "setup: the viewpoint should be where the robot stands"
+    look = fa.select_frontier(current_time=1.0)
+    assert look is not None and look.target_wx < -0.4, "frontier behind the robot retired without a look"
+    assert planning.plan_path(1.0), "no path towards it, so the robot would not turn"
+    bus.publish("pose/state", PoseMsg(timestamp=2.0, x=-0.3, y=0.0, yaw=math.pi))
+    fa.select_frontier(current_time=2.0)                  # there, facing it, still unknown: unobservable
+    assert fa._is_blacklisted(*grid.world_to_grid(look.target_wx, look.target_wy)), "looked at, but not retired"
+    print("PASSED")
+
+
 if __name__ == "__main__":
     print("=== RUNNING MULTI-AGENT STACK UNIT TESTS ===")
     test_message_bus()
@@ -1556,6 +1584,7 @@ if __name__ == "__main__":
     test_target_sliding_along_the_floor_edge_keeps_the_standoff()
     test_drop_ahead_is_seen_and_walled_off()
     test_boxed_in_fallback_does_not_reselect_an_unreachable_frontier()
+    test_boxed_in_robot_looks_at_a_frontier_before_retiring_it()
     print("=== ALL TESTS PASSED SUCCESSFULLY! ===")
 
 
