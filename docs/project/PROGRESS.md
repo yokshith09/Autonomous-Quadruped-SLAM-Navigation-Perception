@@ -451,3 +451,38 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   `docs/results/scene2_run14_crossing_2026-12-29.md`. Its code is 26f4f88 plus uncommitted changes, ATE 19.0 cm.
 - Published comparison numbers checked against their sources: `docs/results/comparisons_verified_2026-12-29.md`.
   All paper numbers in `evaluation/benchmarks.py` match; the X30 market entry was out of date and is corrected.
+
+## 2026-12-30 - why the error grows in the 90 deg live run 20261229_223030 (branch fix/wide-view-error-growth, no fix)
+
+- Run: scene 1, `--depth-fov 90`, 1800 s, commit c0165cf. ATE 14.1 cm, but the robot stood still from 1350 s (error
+  2.5-4 cm); over the walking part (0-1350 s, 117 m) ATE 16.2 cm, max 31.2 cm. Same-code 60 deg run 20261229_231301:
+  18.2 cm (156 m). Replay reproduces both exactly (14.15 / 18.15 cm, 106 / 101 closures). Truth used only to measure.
+- Ruled out: (1) downsampling: the 5 cm voxel grid leaves a median 91 points at 90 deg vs 63-66 at 60 deg (raw 1250
+  vs 640); the 900-point cap (`core/slam.py:272`) never binds. (2) Gait or gyro on turns: gyro/truth 1.003 (left) and
+  0.997 (right) over 5951 deg of turning; position slip on turns 8 cm in 143 s. (3) Closures as the main cause: 2 of
+  106 made the error worse by > 2 cm (-16.6 cm), 10 made it better (+44.7 cm).
+- Where the error grows (30 s windows): 330-360, 450-480, 540-570, 690-750 (4.2 -> 21.1 cm), 810-840, 930-960,
+  1080-1110 s. Split of the error change in all growth windows: accepted scan matches +67 cm, odometry-only updates
+  +23 cm, closures +4 cm (60 deg run 231301: +100 / +6 / -3 cm). The 690-750 rise started with one wrong closure at
+  711.1 s (matched keyframe 139, laid at 488 s when the error was 21 cm: error 4.7 -> 12.0 cm), then accepted matches
+  slid the pose sideways (+5.4 cm in 724-728 s) after a 170 deg turn in place.
+- Cause: while walking, the scan does not fit the map. ICP residual (fixed rotation, against the submap): standing
+  5.0 mm, turning in place 8.2 mm, walking 16.6 mm (60 deg: 15.5 mm walking). The matched step disagrees with odometry
+  by a median 22 mm walking (4.3 mm standing), but the true body step differs from odometry by a median 3.8 mm and
+  never by more than the 1 cm + step gate (`core/slam.py:698-700`). So the gate rightly rejects 63 % of updates, and
+  the 32 % it accepts are the near tail of the same wrong matches (up to 1.4 cm per update; in 724-728 s the matches
+  pulled +40 mm sideways and the accepted ones +10 mm, each). Leg odometry is 3.7 % short on every scene 1 recording (0.963-0.976 of the true forward distance), which
+  adds the rest during rejected stretches. The 90 deg view raised acceptance while walking (24-25 -> 31 %) but not the
+  accuracy of a match, so the error grows as at 60 deg. Likely origin (not replay-testable, the recording holds the 2D
+  scan only): the body rolls -5.3..+5.8 deg while walking (F58 tilt probe) and the scan band reaches 0.60 m
+  (`agents/perception_agent.py:9`, `:104`), so points shift with the gait phase (estimate: up to 0.60 m x sin 5.8 deg = 6 cm).
+- Tried and rejected: Huber-weighted point-to-line ICP (k = 1 cm). Acceptance 34.7 -> 44.2 % and rejected-match
+  disagreement 31.7 -> 26.6 mm on 222409 (unmapped points are part of the error, not most of it), but 4-seed replays
+  are worse: 223030 base 14.15 / 10.76 / 12.55 / 13.82 (mean 12.8) -> 8.60 / 9.68 / 30.97 / 31.44 (mean 20.2) cm;
+  222409 base 7.01 / 6.23 / 11.02 / 8.59 (mean 8.2) -> 5.93 / 11.11 / 20.06 / 20.01 (mean 14.3) cm. Single 60 deg
+  replays: run 34 11.73 -> 11.57, 001709 14.79 -> 19.76 cm. Not committed; the 60 deg set was not run.
+- Found, not fixed: an update with no odometry at all (no actuation message, 4 of 27000 updates) takes the free 3-DoF
+  ICP with no odometry gate (only the 0.80 m step limit, `core/slam.py:672-681`); at 1344.35 s this jumped the pose
+  14.6 cm (error 3.6 -> 13.0 cm, repaired within seconds). Too rare to show in a replay mean; `KNOWN_ISSUES.md` 3.
+- Next (live only): a scan band that stops lower, or levelled scans with the roll/pitch fed per frame, then compare the
+  walking ICP residual (16.6 mm now) before judging ATE. Analysis scripts are outside the repo (scratchpad).

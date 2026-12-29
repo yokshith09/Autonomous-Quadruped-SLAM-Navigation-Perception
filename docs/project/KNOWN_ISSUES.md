@@ -39,6 +39,14 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - **Error grows on open floor.** Only ~26 % of scans pass the odometry gate in scene 2 (98 % of rejections are that
   gate); position then rests on leg odometry. Scene 2 ATE ~11 cm for ~17 min, 28.8 cm at 40 min. ATE < 11 cm over 40 min
   is not reachable with the current sensing (`PROGRESS.md` 11-15 analysis).
+- **Walking scans misfit the map** (measured 2026-12-30, scene 1, 60 and 90 deg alike): ICP residual 5 mm standing,
+  8 mm turning in place, 16 mm walking; matched steps disagree with odometry by ~22-29 mm while the body truly moves
+  within ~4 mm of it. The gate rejects most; the accepted tail still adds most of the error growth. A 90 deg view
+  raises acceptance (24 -> 31 %) but not match accuracy. Suspected: unlevelled scan band up to 0.60 m with +-5.8 deg
+  walking roll; needs a live test. Leg odometry is ~3.7 % short in scene 1 (no scene 1 scale).
+- **No-odometry update is ungated**: when a SLAM step gets no actuation message (4 of 27000 updates in run 223030),
+  `ICPPoseEstimator.update` accepts the free 3-DoF ICP with only the 0.80 m step limit (`core/slam.py:672-681`);
+  one such update jumped the pose 14.6 cm at 1344 s. Rare; not fixed (no measurable replay effect).
 - **Wrong large loop closures** were the main failure mode before F61; the robust pose graph limits but does not
   eliminate them.
 - **Map recall in rubble is bounded**: a 2D slice sees only the near side of blocks; recall > 95 % against raw truth is

@@ -33,7 +33,7 @@ starting long runs.
 | T15 | Re-decide scene 2 submap size (8 vs 16) and robust vs plain pose graph on all scene 2 recordings together | Open | Mixed evidence (`DECISIONS.md` D12, D17) |
 | T16 | Repeated live runs with confidence intervals | Open | Each final number is one run |
 | T17 | Replace the direct-heading shortcut with leg-driven turning | Open | Needed before any real-robot work |
-| T18 | Wider field of view or visual odometry to cut open-floor drift | Open | Main accuracy limit (`KNOWN_ISSUES.md` section 3) |
+| T18 | Wider field of view or visual odometry to cut open-floor drift | Partial | 90 deg view tried (`--depth-fov 90`): acceptance up, per-match error unchanged, ATE as at 60 deg (`PROGRESS.md` 2026-12-30). Next: scan band / levelling, live test |
 | T19 | Real-robot tests | Not started | Hardware not in this repo |
 | T20 | Fix flaky `test_run_telemetry.py::test_overhead_estimate_is_small_and_scales` | Open | Failed 1 of 3 full-suite runs on 2026-12-11 (wall-clock assertion); passes alone |
 | T21 | Score route waypoints against the true path in `truth_eval` | Open | Robot's own 0.6 m reach test on the estimated pose produced the false building claim |
