@@ -328,9 +328,11 @@ class BumpSensor:
     limo_20261222_134742 had 15 such curves among office chairs, whose star bases are below the lidar and black for the
     camera; 0 in runs 110958, 112426, 135921."""
     HOLD_S, KEEP_S, TURN_S = 0.8, 30.0, 1.0
+    AGAIN_M, AGAIN_S = 0.12, 60.0            # touched again this close to a dropped mark, this soon: the mark is kept
 
     def __init__(self):
         self.points = []                     # (x, y, time)
+        self.dropped = []                    # (x, y, time) marks dropped by drop_guesses
         self.count = 0
         self._t0 = None
         self._turns = []                     # (time, commanded rad, measured rad) of the curve going on
@@ -360,6 +362,17 @@ class BumpSensor:
         self.count += 1
         self._touched(w, pose, t, curve=False, v=v)
         return True
+
+    def drop_guesses(self, t):
+        """No way out with the marks: drop them, as where it was touched is a guess, except where it was touched again
+        after its marks had been dropped (simulation world pocket and run 161134: dropped, the same unseen chair wheel was
+        pushed against about 20 times)."""
+        self.dropped = [p for p in self.dropped if t - p[2] < self.AGAIN_S]
+        keep = [p for p in self.points if any(math.hypot(p[0] - q[0], p[1] - q[1]) < self.AGAIN_M and p[2] > q[2]
+                                              for q in self.dropped)]
+        self.dropped += [p for p in self.points if p not in keep]
+        self.points = keep
+        return len(keep)
 
     def _touched(self, w, pose, t, curve, v=0.0):
         if not curve and abs(v) > 0.04:

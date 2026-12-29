@@ -122,6 +122,27 @@ def test_bump_is_noticed_and_the_same_push_refused():
     assert not any(free.step(0.05 * i, 0.15, 0.0, 0.0070, 0.0, 0.05, (0.0, 0.0, 0.0)) for i in range(100))
 
 
+def test_a_place_touched_again_after_its_marks_were_dropped_keeps_them():
+    # Simulation world pocket, run 0: the marks of an unseen chair wheel were dropped each time there was no way out,
+    # and the robot pushed against the same wheel about 20 times.
+    from core.local_motion import BumpSensor
+    b = BumpSensor()
+
+    def push(t0, pose):
+        t = t0
+        while not b.step(t, 0.12, 0.0, 0.0, 0.0, 0.05, pose):
+            t += 0.05
+        return t
+
+    t = push(0.0, (1.0, 2.0, 0.0))
+    assert b.points and b.drop_guesses(t) == 0 and not b.points          # one touch: a guess, dropped
+    t = push(t + 3.0, (1.0, 2.0, 0.0))                                    # the same place again
+    assert b.drop_guesses(t) == 3 and len(b.points) == 3                  # now kept
+    t = push(t + 3.0, (4.0, 2.0, 0.0))                                    # somewhere else: a guess again
+    b.points = [p for p in b.points if p[0] > 3.0]
+    assert b.drop_guesses(t) == 0
+
+
 def test_a_curve_that_does_not_turn_is_a_bump():
     # Run 134742: driving on at 0.15 m/s, told to turn right at 0.45 rad/s, the body did not turn (a chair base below
     # the lidar held a wheel). A curve that turns at 80 % of the command (motor lag, slip) is no bump.

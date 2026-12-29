@@ -920,7 +920,7 @@ def main(argv=None):
                         np.vstack([robot.near_points(), map_points_near(1.2)]), tgt, seen, back_out)
                     moves = plan()
                     if not moves and bumps.points:
-                        bumps.points = []              # where it was touched is a guess: do not let it lock the robot in
+                        bumps.drop_guesses(t)          # where it was touched once is a guess: do not let it lock the robot in
                         moves = plan()
                     if moves and moves[-1][0] == "drive" and moves[-1][1] > 0.15:
                         moves[-1] = ("drive", 0.15)    # open floor from there on: back to normal path following
