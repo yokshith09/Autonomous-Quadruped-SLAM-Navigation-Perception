@@ -312,6 +312,23 @@ def test_loop_closure_needs_camera_agreement():
     assert m.detect_loop_closure(40.0, 0.1, 0.0, 0.0, scan) is not None and not m.visual_log
 
 
+def test_standing_still_does_not_drift_before_second_keyframe():
+    """A robot standing still (no leg odometry) sees the same walls every step and its gyro reports only bias
+    (0.046 deg/s, as in the 90 deg run 20261229_195124). The position must hold. Scan-to-scan matching before a
+    second keyframe let the gyro-bias rotation leak into translation step by step: 31 cm in 400 s of standing."""
+    rng = np.random.default_rng(0)
+    front = np.column_stack([np.full(60, 1.0), np.linspace(-0.8, 0.8, 60)])
+    side = np.column_stack([np.linspace(0.3, 1.0, 30), np.full(30, 0.8)])
+    scene = np.vstack([front, side])
+    est = ICPPoseEstimator(0.0, 0.0, 0.0)
+    gyro_bias_per_step = math.radians(0.046) / 20.0
+    for k in range(3000):  # 150 s at 20 Hz
+        scan = scene + rng.normal(0.0, 0.003, scene.shape)
+        est.update(scan, odom_dyaw=gyro_bias_per_step, timestamp=k * 0.05)
+    assert len(est.loop_manager.keyframes) == 1
+    assert math.hypot(est.pose.x, est.pose.y) < 0.01, (est.pose.x, est.pose.y)
+
+
 if __name__ == "__main__":
     print("=== RUNNING SLAM ACCURACY & LOOP CLOSURE UNIT TESTS ===")
     test_normal_estimation()
@@ -327,6 +344,5 @@ if __name__ == "__main__":
     test_pose_graph_optimization()
     test_camera_check_separates_same_view_from_other_view()
     test_loop_closure_needs_camera_agreement()
+    test_standing_still_does_not_drift_before_second_keyframe()
     print("=== ALL SLAM ACCURACY TESTS PASSED SUCCESSFULLY! ===")
-
-
