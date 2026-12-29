@@ -605,6 +605,8 @@ class FrontierAgent(BaseAgent):
         if not candidates:
             # Fallback if robot is temporarily boxed in: pick closest raw frontier
             for f in all_frontiers:
+                if self._is_blacklisted(f[0], f[1]):
+                    continue  # retired (e.g. no path to it): choosing it again looped for a whole run (D36 check)
                 wx, wy = self.grid.grid_to_world(f[0], f[1])
                 candidates.append((f, math.hypot(wx - rx, wy - ry)))
 

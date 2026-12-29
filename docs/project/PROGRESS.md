@@ -385,3 +385,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   100 tests pass.
 - Headless CoppeliaSim (`coppeliaSim.exe -h <scene>`): 120 s profile run at real-time factor 1.17 vs 0.58 with the
   window (November scene 1 final); a full run may be slower as the map grows.
+
+## 2026-12-29 - unreachable target chosen for ever (live run 20261229_195124)
+
+- With `--depth-fov 90` the robot never left the start: 3590 unreachable targets in 1800 s. No viewpoint stood clear
+  of unknown space, and that boxed-in fallback in `FrontierAgent.select_frontier` took raw frontiers without checking
+  the retired places. It now skips them. On the run's saved map the old code gave 100 unreachable targets in 100
+  decisions; the fix planned a path on the 5th. Test written first; 101 tests pass. No new live run yet.

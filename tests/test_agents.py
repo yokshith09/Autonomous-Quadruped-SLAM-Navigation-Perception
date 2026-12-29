@@ -1470,6 +1470,40 @@ def test_returns_to_start_point_after_exploration():
     print("PASSED")
 
 
+def test_boxed_in_fallback_does_not_reselect_an_unreachable_frontier():
+    """Live run 20261229_195124 (--depth-fov 90): no viewpoint stood clear of unknown space, so the boxed-in fallback
+    took a raw frontier without looking at the retired places and chose the same unreachable one 3590 times."""
+    print("Running test_boxed_in_fallback_does_not_reselect_an_unreachable_frontier...", end=" ")
+    from agents import PlanningAgent
+    grid = BayesianOccupancyGrid(-3.0, 3.0, -3.0, 3.0, 0.05)
+    lo = grid.grid_log_odds
+    lo[:] = 0.0
+
+    def fill(x0, x1, y0, y1, value):
+        (a, b), (c, d) = grid.world_to_grid(x0, y0), grid.world_to_grid(x1, y1)
+        lo[b:d + 1, a:c + 1] = value
+
+    fill(-1.25, 0.45, -0.35, 0.35, 3.0)     # walls round the robot's corridor, open to the west
+    fill(-1.25, 0.40, -0.30, 0.30, -2.0)    # the corridor: its west end is the reachable frontier
+    fill(0.60, 0.90, -0.20, 0.20, -2.0)     # floor seen through the east wall: nearer, but no way to it
+    bus = MessageBus()
+    fa = FrontierAgent(bus, grid_ref=grid)
+    planning = PlanningAgent(bus, grid_ref=grid)
+    fa.initialize()
+    planning.initialize()
+    bus.publish("pose/state", PoseMsg(timestamp=0.0, x=0.0, y=0.0, yaw=0.0))
+    chosen, path = [], None
+    for k in range(5):
+        tgt = fa.select_frontier(current_time=float(k))
+        chosen.append(round(tgt.target_wx, 2))
+        path = planning.plan_path(float(k))
+        if path:
+            break
+    assert chosen[0] > 0.4, f"setup: the first choice should be the unreachable frontier, got x = {chosen[0]}"
+    assert path and chosen[-1] < 0.0, f"stayed on the unreachable frontier (target x per decision: {chosen})"
+    print("PASSED")
+
+
 if __name__ == "__main__":
     print("=== RUNNING MULTI-AGENT STACK UNIT TESTS ===")
     test_message_bus()
@@ -1521,6 +1555,7 @@ if __name__ == "__main__":
     test_failures_count_by_place_when_the_frontier_point_wanders()
     test_target_sliding_along_the_floor_edge_keeps_the_standoff()
     test_drop_ahead_is_seen_and_walled_off()
+    test_boxed_in_fallback_does_not_reselect_an_unreachable_frontier()
     print("=== ALL TESTS PASSED SUCCESSFULLY! ===")
 
 
