@@ -363,3 +363,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   `--seeds N` prints each seed and the mean). The documented BreezySLAM numbers (3b) are single samples and are to be
   replaced by seeded means in the final comparison round (T27).
 - Test `test_breezyslam_baseline_does_not_depend_on_the_clock` (fails without the seed). 92 tests pass.
+
+## 2026-12-29 - truth_eval reports the D35 final definitions (T26)
+
+- New keys `map_vs_visible_walls` (precision/recall/F1 at 10 cm on truth obstacle cells within 10 cm of an occupied
+  reference-grid cell) and `reachable_floor` (free floor the body covers from the start, 15 cm clearance, mapped as
+  free). Old keys are unchanged (checked against the stored `truth_eval.json` of runs 34, 001709, 022940).
+- Re-scored on scratch copies (stored files not rewritten). Precision / recall / F1, then reachable floor:
+  001709: 84.9 / 79.3 / 82.0 %, 94.5 % of 85.8 m2; 022940: 57.3 / 62.2 / 59.7 %, 87.4 % of 225.7 m2;
+  232046 (run 34): 96.0 / 93.8 / 94.9 %, 94.9 % of 85.8 m2.
+- Tests in `tests/test_truth_eval.py`; 95 tests pass.

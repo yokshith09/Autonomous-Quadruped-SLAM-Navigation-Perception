@@ -6,7 +6,9 @@
 Adds what the sensor-built reference grid cannot give:
   * map accuracy against the real walls and objects (independent of the robot's own sensor),
   * true floor coverage and free space mapped outside the arena,
-  * object detection: how many real objects were detected and how many detections are real.
+  * object detection: how many real objects were detected and how many detections are real,
+  * the final-result definitions (DECISIONS.md D35): map precision/recall/F1 at 10 cm on the walls the camera can see,
+    and the share of the floor the robot body can reach that is mapped as free.
 The scene file stores sizes but not orientations, so each footprint's orientation is taken as the one that overlaps the
 run's reference grid best (a near-square footprint is unaffected). Used for scoring only; the robot never sees it.
 """
@@ -16,13 +18,16 @@ import sys
 
 import cv2
 import numpy as np
+from scipy import ndimage
 
+from core.planner import NARROW_CLEARANCE_CELLS, kernel_for
 from evaluation.accuracy_evaluator import evaluate_grid_accuracy
 
 RES, X0 = 0.05, -5.5
 ARENA_HALF = 4.95            # inner face of the 10 x 10 m outer wall (wall centres at +/-5 m, 0.10 m thick)
 BAND = (0.04, 0.25)          # obstacle height band above the floor that the robot treats as obstacles (m); the
                              # perception band is 0.04-0.20 m above the body origin, which sits ~0.055 m up
+FINAL_TOL_M = 0.10           # tolerance of the final wall scores (D35)
 MATCH_M = 0.5                # a detection within this distance of a real object counts as that object
 ROBOT_PREFIXES = ("/Base", "/Kinect", "/kinect")
 
@@ -92,6 +97,27 @@ def observable(occ, x0, area, start_xy, clearance_m=0.15, range_m=8.0, step_cell
     return seen
 
 
+def visible_wall_scores(occ, ref, slam):
+    """Precision, recall, F1 of the robot's occupied cells against the truth obstacle cells the camera saw: those within
+    FINAL_TOL_M of an occupied cell of the reference grid (same depth stream placed with the true pose)."""
+    tol = int(round(FINAL_TOL_M / RES))
+    seen = cv2.dilate((ref >= 1.0).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(tol)))
+    visible = occ & seen.astype(bool)
+    m = evaluate_grid_accuracy(np.where(visible, 5.0, 0.0), slam, resolution=RES, tolerance_m=FINAL_TOL_M,
+                               save_plots=False)
+    return {"precision": m["precision"], "recall": m["recall"], "f1_score": m["f1_score"],
+            "visible_wall_cells": int(visible.sum()), "all_wall_cells": int(occ.sum()), "tolerance_m": FINAL_TOL_M}
+
+
+def reachable_floor(occ, inside, start, clearance_cells=NARROW_CLEARANCE_CELLS):
+    """Free floor the robot body can cover from start (row, col): its centre keeps the planner's tightest clearance from
+    every truth obstacle (4-connected, as the planner does not cut corners), and the body reaches that far around it."""
+    body = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, kernel_for(clearance_cells))
+    labels, _ = ndimage.label(inside & (cv2.dilate(occ.astype(np.uint8), body) == 0))
+    assert labels[start], f"start cell {start} is not free floor at this clearance"
+    return cv2.dilate((labels == labels[start]).astype(np.uint8), body).astype(bool) & inside & ~occ
+
+
 def evaluate(run_dir, scene_json="evaluation/data/scene_truth.json"):
     art = os.path.join(run_dir, "artifacts")
     slam, ref = np.load(os.path.join(art, "slam_grid.npy")), np.load(os.path.join(art, "true_grid.npy"))
@@ -134,11 +160,19 @@ def evaluate(run_dir, scene_json="evaluation/data/scene_truth.json"):
             out[name] = {"precision": p, "recall": r, "f1_score": 2 * p * r / (p + r) if p + r else 0.0,
                          "observable_obstacle_cells": int(vis.sum()), "all_obstacle_cells": int(occ.sum())}
 
+    out["map_vs_visible_walls"] = visible_wall_scores(occ, ref, slam)
+
+    first = np.genfromtxt(os.path.join(run_dir, "trajectory.csv"), delimiter=",", names=True, max_rows=1)
+    x0 = spec.get("x0", X0)
+    start = (int((float(first["gt_y_m"]) - x0) / RES), int((float(first["gt_x_m"]) - x0) / RES))
+    reach = reachable_floor(occ, inside, start)
     free_truth = inside & ~occ
     slam_free, slam_known = slam <= -0.5, (slam <= -0.5) | (slam >= 1.0)
     out["true_floor_area_m2"] = float(free_truth.sum() * RES ** 2)
     out["floor_mapped_as_free_pct"] = float(100.0 * (slam_free & free_truth).sum() / free_truth.sum())
     out["arena_observed_pct"] = float(100.0 * (slam_known & inside).sum() / inside.sum())
+    out["reachable_floor"] = {"mapped_free_pct": float(100.0 * (slam_free & reach).sum() / reach.sum()),
+                              "area_m2": float(reach.sum() * RES ** 2), "clearance_m": NARROW_CLEARANCE_CELLS * RES}
     outside = ~inside if "grid" in spec else ((np.abs(X) > 5.05) | (np.abs(Y) > 5.05))
     out["free_mapped_outside_arena_m2"] = float((slam_free & outside).sum() * RES ** 2)
 
@@ -184,5 +218,10 @@ if __name__ == "__main__":
               f"{o['precision'] * 100:.1f} %, recall {o['recall'] * 100:.1f} %, F1 {o['f1_score'] * 100:.1f} %")
     print(f"  floor mapped as free {r['floor_mapped_as_free_pct']:.1f} % of {r['true_floor_area_m2']:.1f} m2 | free outside arena "
           f"{r['free_mapped_outside_arena_m2']:.2f} m2")
+    v, c = r["map_vs_visible_walls"], r["reachable_floor"]
+    print(f"  final (D35): walls seen by the camera ({v['visible_wall_cells']} of {v['all_wall_cells']} cells, 10 cm): "
+          f"precision {v['precision'] * 100:.1f} %, recall {v['recall'] * 100:.1f} %, F1 {v['f1_score'] * 100:.1f} %")
+    print(f"  final (D35): reachable floor mapped as free {c['mapped_free_pct']:.1f} % of {c['area_m2']:.1f} m2 "
+          f"({c['clearance_m'] * 100:.0f} cm clearance)")
     print("  detection:", r["detection"])
     print("  knowledge graph:", r["knowledge_graph"])
