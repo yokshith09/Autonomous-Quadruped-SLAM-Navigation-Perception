@@ -58,6 +58,9 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   `runs/20261115_022940` (`cd3205e`) both record `"uncommitted_changes": true`; the exact code is not pinned.
 - **Scene 2 replay is sensitive**: a 0.0006 deg/step gyro perturbation moves one replay 13.1 -> 19.1 cm. Compare
   variants on multi-seed means only.
+- **Scene 1 replay is sensitive too**: holding the position for the first 9 steps of run 001709 (the robot was still)
+  moved its replay 14.8 -> 20.5 cm through later loop closures. A change that touches a recording at all can move
+  its ATE by several cm; check whether it touches it before reading a difference as better or worse.
 - **Recordings are local only** (`runs/*/recording.npz` git-ignored). Copies of the best runs: `E:\project_phase1\best_results_backup`.
   Without them, replay, ablation and baseline numbers cannot be re-derived.
 - `scene/SearchRescueScene (1).ttt` is **untracked**; scene 2 cannot be run from a clean clone. The profile depends on

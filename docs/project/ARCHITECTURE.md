@@ -82,10 +82,11 @@ Frontier states: `INTRA_ROOM_SWEEP`, `INTER_ROOM_TRANSIT`, `GLOBAL_EXPLORATION`,
 - **`slam.py`** — 2D point-to-line ICP (25 iterations, 0.35 m correspondence, PCA normals) against a **submap of recent
   keyframes** (8 by default, 16 in the scene 2 profile; new keyframe every 0.5 m or 25 deg). Gates: max step 0.80 m /
   120 deg, RMSE 0.05, translation must agree with odometry, yaw disagreement <= 3 deg, degeneracy filter on. Optional
-  Manhattan heading prior (gain 0.1, scene 1 only). **Loop closure** (`KeyframeLoopManager`): search radius 2.5 m,
-  >= 12 s apart, correction gate 0.10 m + 0.03 m per metre walked, capped at 0.50 m, yaw <= 5 deg, then a **robust (DCS)
-  pose-graph** solve. Optional checks (camera ORB, confirmation, map consistency, closure degeneracy) are **off by
-  default**.
+  Manhattan heading prior (gain 0.1, scene 1 only). Until a second keyframe exists ICP is scan-to-scan; standing there
+  (no leg odometry, < 0.05 deg per update, for 1 s) holds the position (F84). **Loop closure** (`KeyframeLoopManager`):
+  search radius 2.5 m, >= 12 s apart, correction gate 0.10 m + 0.03 m per metre walked, capped at 0.50 m, yaw <= 5 deg,
+  then a **robust (DCS) pose-graph** solve. Optional checks (camera ORB, confirmation, map consistency, closure
+  degeneracy) are **off by default**.
 - **`grid.py`** — `BayesianOccupancyGrid`, 5 cm cells, log-odds (+0.85 / -0.4, clamp ±2), Numba ray-cast kernel with a
   Python fallback, frontier detection.
 - **`planner.py`** — 8-connected A* with diagonal cost and corner-cut prevention; obstacles dilated by

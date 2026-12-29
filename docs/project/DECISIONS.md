@@ -78,6 +78,9 @@ All were replay- or live-tested. Source: `PROGRESS.md`, `RESEARCH.md`, memory `a
 - Odometry scale 1.08 (scene 1); scene 2 odometry scale +6.5 % (51.8 cm).
 - Scene 2: closures against the oldest keyframe, heading-correcting closures, gyro-creep removal, wall compass, scan
   heading correction (0.05-0.2: 65-110 cm), periodic gyro re-calibration, scan matching off.
+- F84 alternatives (2026-12-29, replays of 8 scene 1 + 9 scene 2 x 3 seeds): matching against the first keyframe
+  instead of scan-to-scan (means 19.9 -> 23.7 / 22.0 -> 24.0 cm); holding position whenever standing, also against
+  a submap (scene 2 run 115832 14.6 -> 29.2 cm: standing ICP against a submap lowers the error).
 - Detectors (YOLO etc.) for objects were dropped; the team's own model is a separate project (memory `detector_plan`).
 
 **Lesson recorded:** the front end is limited by the 60-degree sliced camera; drift is only repaired by closures.

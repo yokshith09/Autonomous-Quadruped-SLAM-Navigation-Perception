@@ -593,6 +593,12 @@ class ICPPoseEstimator:
         self.icp_yaw_weight = icp_yaw_weight
         self.manhattan_gain = manhattan_gain
         self.max_manhattan_error = math.radians(15.0)
+        # No leg odometry and less turn than this per update for standing_hold_updates in a row: the robot stands
+        # (standing in run 20261229_195124: about 0.005 deg; 60 deg scene 1 turns in place: over 0.1 deg in 99 %).
+        # The 1 s wait leaves short stops (first steps of a run, gait pauses) to ICP.
+        self.standing_max_turn = math.radians(0.05)
+        self.standing_hold_updates = 20
+        self.standing_updates = 0
         self.use_point_to_line = use_point_to_line
         self.loop_manager = KeyframeLoopManager()
         # Scan-to-submap: match against the last N keyframes placed in the map instead of only the previous scan.
@@ -616,6 +622,8 @@ class ICPPoseEstimator:
     def update(self, local_scan: np.ndarray, odom_dx: float = 0.0, odom_dy: float = 0.0,
                odom_dyaw: float = 0.0, timestamp: float = 0.0) -> PoseEstimate:
         """Incorporate one base-frame scan and return the current pose estimate."""
+        still = odom_dx == 0.0 and odom_dy == 0.0 and abs(odom_dyaw) < self.standing_max_turn
+        self.standing_updates = self.standing_updates + 1 if still else 0
         scan = downsample_scan(local_scan)
         if len(scan) < 20:
             self.loop_manager.travel += math.hypot(odom_dx, odom_dy)
@@ -645,7 +653,8 @@ class ICPPoseEstimator:
         initial_guess[1, 2] = dy_local
 
         target, target_normals = self.previous_scan, self.previous_normals
-        if self.submap_keyframes > 0 and len(self.loop_manager.keyframes) >= 2:
+        submap = self.submap_keyframes > 0 and len(self.loop_manager.keyframes) >= 2
+        if submap:
             target, target_normals = self._submap_in_frame(self.pose.x, self.pose.y, self.pose.yaw)
 
         if self.use_point_to_line:
@@ -696,6 +705,13 @@ class ICPPoseEstimator:
                     dx, dy = dx_local + kept[0], dy_local + kept[1]
                     rmse, correspondences, valid = rmse_fixed, corr_fixed, True
 
+        if valid and not submap and self.standing_updates >= self.standing_hold_updates:
+            # Standing, scan-to-scan: each accepted step moves the reference, so the gyro-bias rotation that
+            # fixed-rotation ICP turns into translation adds up (31 cm in 400 s, 90 deg run 20261229_195124).
+            # Position is held; heading still follows ICP and the wall prior. Against a submap, standing ICP is kept:
+            # it lowered the error (scene 2 run 115832: 26.5 -> 21.9 cm in 57 s); a hold there made that run
+            # 14.6 -> 29.2 cm.
+            dx = dy = 0.0
         self.loop_manager.travel += math.hypot(dx, dy) if valid else math.hypot(odom_dx, odom_dy)
         if valid:
             self.pose.x += dx * math.cos(self.pose.yaw) - dy * math.sin(self.pose.yaw)

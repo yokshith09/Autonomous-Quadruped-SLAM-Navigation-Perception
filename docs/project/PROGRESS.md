@@ -392,3 +392,24 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   of unknown space, and that boxed-in fallback in `FrontierAgent.select_frontier` took raw frontiers without checking
   the retired places. It now skips them. On the run's saved map the old code gave 100 unreachable targets in 100
   decisions; the fix planned a path on the 5th. Test written first; 101 tests pass. No new live run yet.
+
+## 2026-12-29 - F84 standing drift at 90 deg (branch fix/wide-view-slam-drift)
+
+- 90 deg live runs 20261229_195124 / 202253 stood near the start (frontier bug); SLAM error grew while the robot stood
+  still (195124: 7 cm at 30 s -> 31 cm at 400 s, ATE 29.0 cm; 202253: ATE 16.1 cm) with 99 % of scans matched.
+- Cause (replay probe): the robot had only one keyframe (it walked 0.48 m, under the 0.5 m keyframe step), so ICP was
+  scan-to-scan (`core/slam.py`, submap only from 2 keyframes). The gyro reads ~0.046 deg/s of bias while standing;
+  ICP with rotation held at that heading turns the small heading error into ~0.03 mm of translation per update, and
+  each accepted scan becomes the next reference, so it adds up (mean -3.4e-5 m/update in x, 0.68 mm/s). With a second
+  keyframe (after 435 s) the submap is fixed and the error stayed flat. Projection is not the cause: the free 3-DoF ICP
+  saw no motion (mean 1e-6 m, -5e-6 rad per update), fx 96 px for 192 px / 90 deg is consistent.
+- Fix: in scan-to-scan mode, after 1 s of standing (no leg odometry, < 0.05 deg per update) the position is held;
+  heading still follows ICP and the wall prior. Test `test_standing_still_does_not_drift_before_second_keyframe`
+  (written first: 31.3 cm on dfcd8f3, 1.3 mm now). 101 tests pass.
+- Replays: 195124 ATE 29.0 -> 4.2 cm (error at 330 s 27.1 -> 6.1 cm, flat from 10 s); 202253 16.1 -> 6.0 cm. Both
+  robots hardly moved (1.36 m / 0.68 m, 4.2 / 3.2 m2): this proves the standing drift is gone, not that a moving
+  90 deg run is accurate. All 17 60 deg recordings (8 scene 1, 9 scene 2) and the 60 deg profile run 194046: the hold
+  never fires, ATE identical (run 34 11.73, 001709 14.79 cm).
+- Tried and rejected (DECISIONS C): matching against the first keyframe (60 deg means 19.9 -> 23.7 / 22.0 -> 24.0 cm);
+  holding whenever standing, also against a submap (scene 2 run 115832 14.6 -> 29.2 cm; standing ICP against a submap
+  lowered its error 26.5 -> 21.9 cm).
