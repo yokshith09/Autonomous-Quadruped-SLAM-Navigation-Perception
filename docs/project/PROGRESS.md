@@ -435,3 +435,19 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   decisions are identical; these maps are not boxed in. No live run yet.
 - Measured and ruled out: no occupied cell near the robot (closest obstacle 0.97 m), so the taller vertical view was
   not the cause.
+
+## 2026-12-29 - first full runs on c0165cf (scene 1, 1800 s, clean commit)
+
+| Run | View | ATE RMSE (median / max) | Scans matched | Loss episodes | D35 walls seen P / R / F1 | D35 reachable floor | Stuck |
+|---|---|---|---|---|---|---|---|
+| 20261229_223030 | 90 deg | 14.1 cm (8.9 / 31.2) | 43.4 % | 367 (476 s) | 80.8 / 79.2 / 80.0 % | 93.4 % of 85.8 m2 | 1 |
+| 20261229_231301 | 60 deg | 18.2 cm (16.3 / 33.2) | 25.5 % | 554 (751 s) | 82.1 / 89.3 / 85.6 % | 94.5 % of 85.9 m2 | 2 |
+
+- One run each: no angle decision yet. For scale, 60 deg run 34 gave 11.7 cm and the scene 1 final 14.8 cm (older code).
+  The wider view matches more scans but its error still grew to 30 cm at 840-960 s; that is being diagnosed on replays.
+- Real-time factor 0.73 / 0.72 headless once the map is large (wall 2464 / 2489 s), not 1.18 as in the first minutes.
+- Scene 2 run 14 (20261114_045740, no route points) truly crossed the building south to north (613.9-692.6 s) and back
+  (704.4-787.4 s) on the true path; the same method reproduces K1 (022940 did not cross).
+  `docs/results/scene2_run14_crossing_2026-12-29.md`. Its code is 26f4f88 plus uncommitted changes, ATE 19.0 cm.
+- Published comparison numbers checked against their sources: `docs/results/comparisons_verified_2026-12-29.md`.
+  All paper numbers in `evaluation/benchmarks.py` match; the X30 market entry was out of date and is corrected.
