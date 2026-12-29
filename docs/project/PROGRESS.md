@@ -422,3 +422,16 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   scene 2 file used, D35 walls seen 57.3 / 62.2 / 59.7 %, reachable floor 87.4 % of 225.7 m2 (as before).
 - 90 deg live check 20261229_220745 (300 s, with F84): ATE 6.0 cm, but true path 0.69 m and 3.4 m2 mapped:
   MISSION_COMPLETE at 7 s because no frontier had a viewpoint clear of unknown space. Under investigation.
+
+## 2026-12-29 - F85 mission complete at 7 s with --depth-fov 90 (branch fix/wide-view-no-viewpoint)
+
+- Run 20261229_220745: the only frontier with a viewpoint (76 cells at (3.58, 3.88)) lay behind the robot and the
+  viewpoint was where the robot stood. `select_frontier` counted it as reached and retired it unseen; the 5 other
+  frontiers have no path (see-through strips past a wall corner), so the mission was declared complete.
+- Fix: while boxed in (<= 400 viewpoint cells, 1 m^2), a frontier outside the view cone (0.65 rad) is headed for before
+  it is retired, so the walker turns to it. It can then be approached to 0.40 m (standoff is 0.50 m).
+- Test written first (fails on 3dc2c67); 103 tests pass. On the run's saved map the new code plans a path to
+  (3.58, 3.88). On the saved final maps of five 60 deg runs (walking the planned paths, frozen map) old and new
+  decisions are identical; these maps are not boxed in. No live run yet.
+- Measured and ruled out: no occupied cell near the robot (closest obstacle 0.97 m), so the taller vertical view was
+  not the cause.
