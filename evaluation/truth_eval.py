@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Score a run against the scene's real geometry (evaluation/data/scene_truth.json, read from CoppeliaSim by scene_truth.py).
 
-  python -m evaluation.truth_eval runs/<run_id>      # writes runs/<run_id>/truth_eval.json
+  python -m evaluation.truth_eval runs/<run_id> [scene_truth.json]   # writes runs/<run_id>/truth_eval.json;
+                                   # default: the truth file the run was scored against at run time
 
 Adds what the sensor-built reference grid cannot give:
   * map accuracy against the real walls and objects (independent of the robot's own sensor),
@@ -206,8 +207,16 @@ def evaluate(run_dir, scene_json="evaluation/data/scene_truth.json"):
     return out
 
 
+def truth_file_of(run_dir):
+    """The scene truth file a run was scored against (its truth_eval.json), else scene 1's."""
+    done = os.path.join(run_dir, "truth_eval.json")
+    if os.path.exists(done):
+        return json.load(open(done, encoding="utf-8"))["scene"]
+    return "evaluation/data/scene_truth.json"
+
+
 if __name__ == "__main__":
-    r = evaluate(sys.argv[1])
+    r = evaluate(sys.argv[1], scene_json=sys.argv[2] if len(sys.argv) > 2 else truth_file_of(sys.argv[1]))
     g, f = r["map_vs_scene"], r["reference_vs_scene"]
     print(f"  map vs real scene: accuracy {g['accuracy_meters'] * 100:.1f} cm, completion {g['completion_meters'] * 100:.1f} cm, "
           f"precision {g['precision'] * 100:.1f} %, recall {g['recall'] * 100:.1f} %, F1 {g['f1_score'] * 100:.1f} %")

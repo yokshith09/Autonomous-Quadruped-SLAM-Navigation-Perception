@@ -413,3 +413,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Tried and rejected (DECISIONS C): matching against the first keyframe (60 deg means 19.9 -> 23.7 / 22.0 -> 24.0 cm);
   holding whenever standing, also against a submap (scene 2 run 115832 14.6 -> 29.2 cm; standing ICP against a submap
   lowered its error 26.5 -> 21.9 cm).
+
+## 2026-12-29 - truth_eval command line keeps the run's scene
+
+- `python -m evaluation.truth_eval runs/<id>` always scored against scene 1's truth file, so re-scoring a scene 2 run
+  gave scene 1 numbers. It now reuses the truth file recorded in the run's `truth_eval.json` (an optional second
+  argument overrides it). Test written first; 103 tests pass. Checked on a copy of scene 2 final 20261115_022940:
+  scene 2 file used, D35 walls seen 57.3 / 62.2 / 59.7 %, reachable floor 87.4 % of 225.7 m2 (as before).
+- 90 deg live check 20261229_220745 (300 s, with F84): ATE 6.0 cm, but true path 0.69 m and 3.4 m2 mapped:
+  MISSION_COMPLETE at 7 s because no frontier had a viewpoint clear of unknown space. Under investigation.
