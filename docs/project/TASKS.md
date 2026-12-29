@@ -18,7 +18,7 @@ starting long runs.
 | T5 | Say that return to start was added after the final runs (or re-run, T11) | K5 |
 | T6 | Report NFR-01: per-scene medians instead of "29 ms" | K6 |
 | T7 | Slides: remove or mark as planned "video clips tagged with crime type", logging and cloud sync | K9 |
-| T8 | **[owner]** Push the two README commits on `improve/exploration` (`62185d3`, `5edc3f9`) | Not pushed yet |
+| T8 | Push the two README commits on `improve/exploration` (`62185d3`, `5edc3f9`) | Done (found pushed 2026-12-29) |
 | T9 | **[owner]** Commit `scene/SearchRescueScene (1).ttt` (scene 2 cannot be run from a clean clone); decide what to do with the untracked `runs/*/rescaled.npz`, `trunc.npz`, the modified `runs/20261113_213216/truth_eval.json`, the stale root `ARCHITECTURE.md` / `archify/` / `architecture_info.json` | Check file size before committing the scene |
 
 ## Open: experiments and engineering
@@ -61,6 +61,13 @@ Wi-Fi); room by room, small-thing margin and live page corrected, section 8-9 of
 runs of this version: 0.25 m/s with `--max-time 600` (all rooms), then 0.25 m/s with 300 s; tape the end position.
 22 Dec 2026 (evening): runs 134742 / 135921 of `e2a5d01` evaluated (section 10). Open: chair star bases (not solved);
 **[owner]** robot run of the held-curve / back-off version.
+22 Dec 2026 (night): runs 151556, 154200, 161134 evaluated (sections 11-13). Pushed, not yet on the robot: `836ea99`
+(longer way round to a room), `2658ea9` (no room or target where it was boxed in). LIMO simulator (`evaluation/limo_sim.py`)
+open items: L-S1 add worlds for the robot-run failures (a cluttered corner pocket, a doorway with an open door and a door
+stop) so these fixes can be checked before robot runs; L-S2 the 9 cm box grazed in `doors` (1 of 4 runs); L-S3 chair
+wheels no sensor sees (`laboffice`, 2 touches in 1 of 4 runs); L-S4 the hall left unexplored when rooms take the time
+(rooms-first order); L-S5 passing 5 mm beside things (EXEC_MARGIN) along door edges. **[owner]** next robot run, aisle gap
+measurement, memory between runs (yes/no).
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 
