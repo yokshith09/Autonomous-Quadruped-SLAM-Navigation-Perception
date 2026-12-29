@@ -373,3 +373,15 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   001709: 84.9 / 79.3 / 82.0 %, 94.5 % of 85.8 m2; 022940: 57.3 / 62.2 / 59.7 %, 87.4 % of 225.7 m2;
   232046 (run 34): 96.0 / 93.8 / 94.9 %, 94.9 % of 85.8 m2.
 - Tests in `tests/test_truth_eval.py`; 95 tests pass.
+
+## 2026-12-29 - wider simulated depth view (D36)
+
+- Replay study (8 scene 1, 9 scene 2 recordings): ATE < 11 cm is out of reach with the 60 deg view (means 19.9 / 21.3
+  cm; three SLAM changes did not help). Owner chose to widen the simulated depth view.
+- `core/sensors.py`: the view angle is read from the sensor (was a fixed 60 deg); `widen_view` sets the angle and
+  scales the resolution. `main_agentic.py --depth-fov` (default 60) is applied every run, because a value set over
+  the API stays in the loaded scene: checked live, a 90 deg run (192 px, fx 96.0) followed by a 60 deg run restored
+  60 deg / 128 px / fx 110.9 as before. Tests `tests/test_sensors.py` (written first; 2 failed before the change).
+  100 tests pass.
+- Headless CoppeliaSim (`coppeliaSim.exe -h <scene>`): 120 s profile run at real-time factor 1.17 vs 0.58 with the
+  window (November scene 1 final); a full run may be slower as the map grows.

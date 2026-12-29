@@ -159,6 +159,8 @@ def main():
     parser.add_argument("--max-steps", type=int, default=None, help="Maximum simulation steps")
     parser.add_argument("--max-time", type=float, default=MAX_TIME, help="Maximum mission time in seconds")
     parser.add_argument("--headless", action="store_true", help="Run without OpenCV GUI window")
+    parser.add_argument("--depth-fov", type=float, default=60.0,
+                        help="depth and RGB camera view angle, degrees (the scene's Kinect: 60); set every run (D36)")
     parser.add_argument("--stop-on-complete", action="store_true",
                         help="End the run as soon as no reachable frontier is left (default: run the full --max-time)")
     parser.add_argument("--loop-camera-inliers", type=int, default=0,
@@ -209,7 +211,7 @@ def main():
     except Exception:
         base = sim.getObject('/Back_joint')
 
-    depth_cam, rgb_cam, camera_matrix = initialize_sensors(sim, base)
+    depth_cam, rgb_cam, camera_matrix = initialize_sensors(sim, base, fov_deg=args.depth_fov)
     if depth_cam is None:
         print("  [ERROR] Sensors not found. Scene may not be running.")
         return False

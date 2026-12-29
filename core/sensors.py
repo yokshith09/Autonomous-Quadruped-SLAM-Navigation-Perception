@@ -2,11 +2,23 @@ import math
 import numpy as np
 import cv2
 
-KINECT_FOV = math.radians(60.0)
+KINECT_FOV = math.radians(60.0)   # the scene's Kinect; the view angle used is read from the sensor
 DEPTH_MIN_RANGE = 0.1
 DEPTH_MAX_RANGE = 8.0
 
-def initialize_sensors(sim, base):
+def widen_view(sim, cams, fov_deg):
+    """Set each square vision sensor to fov_deg and scale its resolution so a pixel still spans the same angle
+    (replays showed ATE < 11 cm is out of reach with the 60 deg view: owner decision 2026-12-29, D36)."""
+    for cam in cams:
+        old = sim.getObjectFloatParam(cam, sim.visionfloatparam_perspective_angle)
+        px = round(sim.getVisionSensorResolution(cam)[0] * math.radians(fov_deg) / old)
+        sim.setObjectFloatParam(cam, sim.visionfloatparam_perspective_angle, math.radians(fov_deg))
+        sim.setObjectInt32Param(cam, sim.visionintparam_resolution_x, px)
+        sim.setObjectInt32Param(cam, sim.visionintparam_resolution_y, px)
+
+
+def initialize_sensors(sim, base, fov_deg=None):
+    """fov_deg: widen the depth and RGB view to this angle for the run; None leaves the scene as it is."""
     depth_cam = None
     rgb_cam = None
 
@@ -37,14 +49,17 @@ def initialize_sensors(sim, base):
         except Exception as e:
             print(f"  [ERROR] RGB camera NOT found: {e}")
 
+    if fov_deg is not None:
+        widen_view(sim, [c for c in (depth_cam, rgb_cam) if c is not None], fov_deg)
     try:
         sensor_res = sim.getVisionSensorResolution(depth_cam)
+        fov = sim.getObjectFloatParam(depth_cam, sim.visionfloatparam_perspective_angle)
     except Exception as e:
         print(f"  [ERROR] Could not get sensor resolution: {e}")
         print("  ========================================")
         return None, None, None
 
-    focal_length = (sensor_res[0] / 2.0) / math.tan(KINECT_FOV / 2.0)
+    focal_length = (sensor_res[0] / 2.0) / math.tan(fov / 2.0)
     camera_matrix = {
         'fx': focal_length,
         'fy': focal_length,
@@ -56,7 +71,7 @@ def initialize_sensors(sim, base):
 
     print(f"  Resolution: {sensor_res[0]}x{sensor_res[1]}", flush=True)
     print(f"  Focal length: {focal_length:.1f}px", flush=True)
-    print(f"  FOV: {math.degrees(KINECT_FOV):.1f} degrees", flush=True)
+    print(f"  FOV: {math.degrees(fov):.1f} degrees", flush=True)
     print(f"  Camera Intrinsics: fx={camera_matrix['fx']:.4f}, fy={camera_matrix['fy']:.4f}, cx={camera_matrix['cx']:.4f}, cy={camera_matrix['cy']:.4f}", flush=True)
     T_base_cam = None
     if base is not None and depth_cam is not None:
