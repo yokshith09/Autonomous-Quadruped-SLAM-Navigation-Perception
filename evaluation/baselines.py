@@ -51,7 +51,10 @@ def _fov_deg(rec):
     return 2 * float(np.percentile(np.abs(a), 99.9)), float(np.percentile(np.hypot(p[:, 0], p[:, 1]), 99.9))
 
 
-def run_breezy(rec, calibrate_s, deterministic=False, sigma_xy_mm=100.0, sigma_theta_deg=20.0, hole_mm=600.0, every=1):
+def run_breezy(rec, calibrate_s, deterministic=False, sigma_xy_mm=100.0, sigma_theta_deg=20.0, hole_mm=600.0, every=1,
+               seed=1):
+    """seed: RMHC random search seed, 1 or more (BreezySLAM takes 0 or None as "seed from the clock", which made every
+    run a different random sample)."""
     from breezyslam.algorithms import RMHC_SLAM, Deterministic_SLAM
     from breezyslam.sensors import Laser
     t, pts, offs = rec["t"], rec["scan_points"], rec["scan_offsets"]
@@ -61,7 +64,7 @@ def run_breezy(rec, calibrate_s, deterministic=False, sigma_xy_mm=100.0, sigma_t
     laser = Laser(N_BINS, rate / every, fov, int(rmax * 1000))
     slam = (Deterministic_SLAM(laser, MAP_PIXELS, MAP_METERS, hole_width_mm=hole_mm) if deterministic else
             RMHC_SLAM(laser, MAP_PIXELS, MAP_METERS, hole_width_mm=hole_mm, sigma_xy_mm=sigma_xy_mm,
-                      sigma_theta_degrees=sigma_theta_deg))
+                      sigma_theta_degrees=sigma_theta_deg, random_seed=seed))
     fwd, _, dyaw, _ = _odometry(rec, calibrate_s)
     edges = np.linspace(-fov / 2, fov / 2, N_BINS + 1)
     bx, by, _ = slam.getpos()
@@ -103,17 +106,26 @@ def main():
     ap.add_argument("--sigma-theta-deg", type=float, default=20.0, help="RMHC search spread (BreezySLAM default 20)")
     ap.add_argument("--every", type=int, default=1, help="use every n-th scan (odometry accumulated in between)")
     ap.add_argument("--hole-mm", type=float, default=600.0, help="BreezySLAM hole width (default 600)")
+    ap.add_argument("--seeds", type=int, default=1, help="breezy: run seeds 1..N and print the mean ATE as well")
     args = ap.parse_args()
     rec = np.load(args.recording)
     for m in args.method:
-        t0 = time.perf_counter()
-        est = {"odom": lambda: run_odom(rec, args.calibrate_s),
-               "breezy": lambda: run_breezy(rec, args.calibrate_s, False, args.sigma_xy_mm, args.sigma_theta_deg, args.hole_mm, args.every),
-               "breezy0": lambda: run_breezy(rec, args.calibrate_s, True, hole_mm=args.hole_mm)}[m]()
-        r = evaluate_trajectory(rec["gt"], est, timestamps=rec["t"], save_plots=False)
-        print(f"  {m:8s} | path {r['total_distance_traveled_m']:.2f} m | ATE RMSE {r['ate_rmse_meters'] * 100:.1f} cm | "
-              f"max {r['ate_max_meters'] * 100:.1f} cm | heading {r['mean_heading_error_deg']:.2f} deg | "
-              f"{time.perf_counter() - t0:.1f} s", flush=True)
+        seeds = range(1, args.seeds + 1) if m == "breezy" else [None]
+        ates = []
+        for seed in seeds:
+            t0 = time.perf_counter()
+            est = {"odom": lambda: run_odom(rec, args.calibrate_s),
+                   "breezy": lambda: run_breezy(rec, args.calibrate_s, False, args.sigma_xy_mm, args.sigma_theta_deg,
+                                                args.hole_mm, args.every, seed=seed),
+                   "breezy0": lambda: run_breezy(rec, args.calibrate_s, True, hole_mm=args.hole_mm)}[m]()
+            r = evaluate_trajectory(rec["gt"], est, timestamps=rec["t"], save_plots=False)
+            ates.append(r["ate_rmse_meters"] * 100)
+            name = m if seed is None else f"{m} s{seed}"
+            print(f"  {name:10s} | path {r['total_distance_traveled_m']:.2f} m | ATE RMSE {ates[-1]:.1f} cm | "
+                  f"max {r['ate_max_meters'] * 100:.1f} cm | heading {r['mean_heading_error_deg']:.2f} deg | "
+                  f"{time.perf_counter() - t0:.1f} s", flush=True)
+        if len(ates) > 1:
+            print(f"  {m:10s} | mean ATE RMSE {np.mean(ates):.1f} cm, sd {np.std(ates):.1f} cm over {len(ates)} seeds")
 
 
 if __name__ == "__main__":

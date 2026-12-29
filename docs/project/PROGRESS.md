@@ -356,3 +356,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   Recorded as D30-D34 in `DECISIONS.md`, tasks T25-T30 in `TASKS.md`.
 - Committed the knowledge base, audit and scene 2 file. Not committed: the large replay `.npz` files (now ignored)
   and the accidental scene 2 re-score of `runs/20261113_213216/truth_eval.json` (T29).
+## 2026-12-29 - BreezySLAM baseline made repeatable (T26)
+
+- `evaluation/baselines.py` created BreezySLAM's RMHC_SLAM without `random_seed`, so it seeded from the clock: every run
+  was a different random sample (run 34: 1791.9 cm documented, 1107.4 cm on a re-run today). Now seeded (default 1;
+  `--seeds N` prints each seed and the mean). The documented BreezySLAM numbers (3b) are single samples and are to be
+  replaced by seeded means in the final comparison round (T27).
+- Test `test_breezyslam_baseline_does_not_depend_on_the_clock` (fails without the seed). 92 tests pass.
