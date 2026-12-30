@@ -821,4 +821,7 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Table floor (L-S10): an offline check on run 144914 could not tell targets under the tables from open-floor targets
   fairly, since only the final map was saved. Runs now save `maps/<t>.npz` every 60 s (map + camera marks, about 10 KB
   each in simulation), so the next robot run can show what the robot knew when it chose each target. No behaviour change.
+- Aisle back-out (L-S9): backing out now leads to the last place where the robot had room to turn (not always 0.9 m
+  straight back). Simulation: 9 worlds identical, `aisle_in` seed 0 stall 44.8 -> 22.4 s, one `aisle` run brushes the same
+  chair arm longer (0.0 -> 0.1 s). Results section 18. Needs the next robot run to confirm.
 
