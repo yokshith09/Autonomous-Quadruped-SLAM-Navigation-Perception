@@ -818,4 +818,7 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   the new simulator worlds `aisle` / `aisle_in`, made `aisle_in` worse in 2 of 4 seeds and was reverted.
 - Kept (no change in behaviour, simulator results identical): a failed manoeuvre logs the marks within 15 cm of the body
   by source; agent lines in `agent_log.txt` use the mission clock (they were 10 s ahead); worlds `aisle`, `aisle_in`.
+- Table floor (L-S10): an offline check on run 144914 could not tell targets under the tables from open-floor targets
+  fairly, since only the final map was saved. Runs now save `maps/<t>.npz` every 60 s (map + camera marks, about 10 KB
+  each in simulation), so the next robot run can show what the robot knew when it chose each target. No behaviour change.
 

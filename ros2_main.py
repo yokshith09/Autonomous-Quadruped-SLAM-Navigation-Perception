@@ -493,6 +493,9 @@ def path_target(path, target_msg, pose, ahead_m=0.8):
     return c * dx + s * dy, -s * dx + c * dy
 
 
+MAP_EVERY_S = 60.0       # maps/<t>.npz: occupancy and camera layer (float16, compressed)
+
+
 def route_agent_prints(log_path, clock):
     """Agents' own messages go to agent_log.txt (all of them, with the mission time of clock[0], the same as
     log_event; run limo_20261230_144914 had them 10 s ahead); the terminal keeps the decisions and warnings, not the
@@ -755,6 +758,7 @@ def main(argv=None):
     t0 = clock[0] = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
+    last_map_save = -1e9
     cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
     last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
@@ -1004,6 +1008,14 @@ def main(argv=None):
                     step_agent(locomotion, t, errors)
                 if step % 10 == 0:
                     step_agent(supervisor, t, errors)
+                # The map and camera marks as the robot knew them, every MAP_EVERY_S: decisions can be replayed later
+                # (run limo_20261230_144914 kept only the final map, so the choice of targets under tables could not be).
+                if t - last_map_save >= MAP_EVERY_S:
+                    last_map_save = t
+                    os.makedirs(os.path.join(run_dir, "maps"), exist_ok=True)
+                    np.savez_compressed(os.path.join(run_dir, "maps", f"{t:06.0f}.npz"), t=t,
+                                        occupancy=mapping.grid.grid_log_odds.astype(np.float16),
+                                        camera=(depth.layer.L if depth is not None else np.zeros(1)).astype(np.float16))
                 p = bus.get_latest("pose/slam")
                 if p is not None and io.odom_pose is not None:
                     rows.append((round(t, 3), p.x, p.y, p.yaw, *io.odom_pose, locomotion.state_str))
