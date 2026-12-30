@@ -60,7 +60,7 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 ## 4. Reproducibility
 
 - **Collision counts before 2026-12-30 are not evidence** (`core/robot.py` contact check saw only collidable shapes: the robot's Kinect, 39 of 82 scene 1 shapes). Fixed with collections that override the flag; live positive test in `PROGRESS.md` 2026-12-30. Claims of "0 contacts" in older docs (e.g. BEST_RESULT.md run 34) are unverified.
-- **Headless runs from the same start pose repeat exactly** (2026-12-30): 90 deg runs 20261229_223030 and 20261229_235714 (same code) match to 0.000000 m at all 36001 steps. A repeat is not a new sample; the spread is measured with seeded replays (D3).
+- **Headless runs from the same start pose repeat exactly** (2026-12-30): 90 deg runs 20261229_223030 and 20261229_235714 (same code) match to 0.000000 m at all 36001 steps. A repeat is not a new sample; the spread is measured with seeded replays (D3). After a scene reload the same code and start took a different route: scene 1 run 20261230_032428 differs from 223030 by up to 9.2 m.
 - **Manifests before 2026-12-30 record the commit at the end of the run** (`run_telemetry.py`, `git_info()` in the manifest write): 20261229_235714 says a6be93f, a docs commit made while it ran on 55e9bd0. Fixed: the commit is read when the run starts. Do not commit code while a live run goes on.
 - **Live runs are single samples.** The simulator is only sometimes repeatable (runs 19/20 matched, 29/30 diverged);
   every code change changes the route.

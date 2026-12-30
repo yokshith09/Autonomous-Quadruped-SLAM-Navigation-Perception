@@ -508,3 +508,18 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   3, and no contact at the start pose. Wall_Left starts 0.6 m up and Target 0.55 m up: no contact there is right.
 - Fix: both collections are created with option 1, which overrides each shape's collidable flag (collision queries
   only; physics uses 'respondable'). Collision counts of runs before this commit are not evidence of no contact.
+
+## 2026-12-30 - final result runs at 90 deg (code 3ee8edf) and the side-by-side table
+
+- All final tables are in `docs/results/FINAL_RESULTS_2026-12-30.md`. Runs (all 3ee8edf, contact check valid):
+  scene 1 ours 20261230_032428 (ATE 17.2 cm, walls F1 79.2 %, floor 92.8 %, 8 of 8 rooms, 0 contacts, 0 stuck; seeded
+  replay mean 20.9 cm), scene 1 nearest-frontier 20261230_035753 (ATE 18.4 cm, floor 74.8 %, 15 contacts, stood still
+  from about 600 s), scene 2 ours 20261230_012455 (ATE 21.0 cm, floor 95.1 %, 13 of 15 rooms, 6 contacts, did not pass
+  through the building), scene 2 nearest-frontier 20261230_022716 (ATE 10.5 cm, floor 58.0 %, 65 contacts).
+- Run 20261230_012232 was aborted at 104 s by my mistake: I ran `evaluation.load_scene` during the run, which stops
+  the simulation. Not a result.
+- 032428 took a different route from 223030 after a scene reload (up to 9.2 m apart); `KNOWN_ISSUES.md` 4.
+- TUM Pioneer rerun on this code: scene 2 settings 26.15 cm, scene 1 settings 40.8 cm average. README section and
+  `benchmarks_tum_pioneer.md` still show the older 25.9 / 40.5 cm.
+- Not met: ATE under 11 cm (seed means 16.9 scene 1, 16.8 scene 2), wall F1 over 95 %, scene 2 building crossing,
+  zero contacts in scene 2.

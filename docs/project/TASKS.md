@@ -41,9 +41,9 @@ starting long runs.
 | T23 | **[owner]** Decide which one-off report/figure generators and probes in `evaluation/` to keep | Open | List in `STATUS_AUDIT.md` section 7 |
 | T24 | **[sim]** Stop-hook target: ATE < 11 cm, all accuracy > 95 %, full coverage, 0 stuck, 0 collisions | Blocked | Owner chose "Not now" (2026-12-11). Scene 2 not reachable with current sensing; scene 1 needs T18-level change or luck. See `STATUS_AUDIT.md` section 5 |
 
-| T25 | Scene 2: explore the whole scene without relying on the operator route (route optional, D31) | Open | Owner decision 2026-12-11 |
+| T25 | Scene 2: explore the whole scene without relying on the operator route (route optional, D31) | Done 2026-12-30 (no crossing) | Route off (D38). Run 20261230_012455: floor 95.1 %, 13 of 15 rooms, but did not pass through the building (T10) |
 | T26 | Re-verify measurement tools (telemetry, `truth_eval`, audit, ATE/F1) | Open | D32 |
-| T27 | Redo benchmarks after T26 and new final runs | Open | D33; old tables are history |
+| T27 | Redo benchmarks after T26 and new final runs | Done 2026-12-30 | `docs/results/FINAL_RESULTS_2026-12-30.md`; README TUM table still shows the older 25.9 / 40.5 cm (now 26.15 / 40.8) |
 | T28 | **[owner]** Decide on remote control: run program on another machine, and/or add an operator goal/teleop channel | Open question | Not implemented today (`DECISIONS.md` B2) |
 | T29 | Restore `runs/20261113_213216/truth_eval.json` | Open | Working copy was overwritten with a scene 2 re-score of this scene 1 run (scene truth `scene_truth_searchrescuescene.json`, 0 objects); left uncommitted on 2026-12-11. `git checkout -- runs/20261113_213216/truth_eval.json` restores it |
 | T30 | Keep large replay files out of git | Done 2026-12-11 | `runs/*/rescaled.npz`, `runs/*/trunc.npz` (87-264 MB, over GitHub's 100 MB limit) added to `.gitignore` |
