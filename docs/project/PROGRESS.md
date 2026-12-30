@@ -809,3 +809,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   room entered in all 12 runs, home 12 of 12, visited 86-93 % of the floor, max stall 7.0-16.6 s; touches only in
   `laboffice` seed 0 (18, office-chair wheels at (4.8, -2.8) and (3.8, 5.6), L-S3). The 16-17 of 20 rooms in section
   15 of the results file are 300 s runs. Source `runs/sim/RM_lab/` (git-ignored).
+
+## 2026-12-30 (evening, LIMO): robot run 144914 evaluated; aisle and table findings
+
+- Robot run `limo_20261230_144914` of `217a4f5` (600 s, 0.25 m/s): back at the start (0.04 m, own estimate), 98.4 m driven,
+  72.4 m2 covered (161134: 44.1), 2 bumps (8), longest stall 23.0 s (95.7). `docs/results/limo_rebuild_2026-12-21.md` 18.
+- Aisle dead end 301-386 s and the floor under the table blocks analysed (same section). A back-out change was tested in
+  the new simulator worlds `aisle` / `aisle_in`, made `aisle_in` worse in 2 of 4 seeds and was reverted.
+- Kept (no change in behaviour, simulator results identical): a failed manoeuvre logs the marks within 15 cm of the body
+  by source; agent lines in `agent_log.txt` use the mission clock (they were 10 s ahead); worlds `aisle`, `aisle_in`.
+

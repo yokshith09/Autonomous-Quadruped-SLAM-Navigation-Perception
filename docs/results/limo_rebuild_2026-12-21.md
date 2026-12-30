@@ -445,3 +445,45 @@ Room 2 is entered and the robot is home in 4 of 4. Touches: unseen office-chair 
 Touches are in 5 of 36 runs: the 9 cm box in `doors` (L-S2), office-chair wheels no sensor sees (`laboffice`,
 `pocket`, L-S3), the rover in `labrover`. The `pocket` chair corner (three office chairs and a low box) is never
 entered; its floor is visited from outside.
+
+## 18. Robot run of commit 217a4f5 (30 Dec 2026, lab, 0.25 m/s, 600 s): limo_20261230_144914
+
+`python3 ros2_main.py --max-speed 0.25 --max-time 600 --record`. Uncommitted changes on the robot: run files only.
+Table from `python -m evaluation.limo_results`; near-body scans from the bag (points within 3 cm of the body box).
+
+| | 161134 (d7549c0) | 144914 (217a4f5) |
+|---|---|---|
+| End (own estimate) | start, 0.03 m, 582 s | start, 0.04 m, 578 s, "exploration complete, back at the start point" |
+| Driven m | 83.4 | 98.4 |
+| Covered m2 (of mapped free) | 44.1 (127.8) | 72.4 (130.2) |
+| Rooms entered | 5 | 4 (49, 174, 257, 310 s) and the hall aisles |
+| Bumps | 8 | 2 (312 s, 333 s) |
+| Longest stall s | 95.7 | 23.0 |
+| Scans with a point within 3 cm of the body | 69 (least -0.3 cm) | 50, all at 384-390 s (least 1.5 cm) |
+| Agent errors | 0 | 0 |
+
+**Aisle, 301-386 s (about 75 s lost).** About (1.6, 4.3-5.3): wall on one side, office chairs and stools with black star
+bases on the other (snapshots 0054-0057). The robot entered a 4.7 m2 dead end as a room (310 s), called it explored 1 s
+later, and its next target was in the hall 15.9 m away, so it had to turn round. Bumps at 312 s (v +0.12, w +0.48) and
+333 s (v +0.08, w +0.48), then manoeuvre / give-up cycles with 4-8 reversals per 5 s while moving 0.04-0.4 m per 5 s.
+At 353.8 s, facing out of the aisle, the back-out manoeuvre (`drive -0.60 m ...`) took it 0.8 m back into the dead end.
+The recorded lidar scans at 351.9 and 353.8 s alone show the way out free (a normal plan drives 0.9 m ahead), so marks
+kept in memory held it shut; it left at 372-386 s. Which marks is not recorded: from this commit on, a failed plan logs
+the points within 15 cm of the body by source (lidar, camera, map and bump marks).
+
+Tried and reverted: back-out choosing only "room to turn" instead of a point 0.9 m behind. World `aisle_in` (drives
+into the aisle, as here), 4 seeds, 300 s: seed 0 stall 44.8 -> 168.1 s and not home, seed 3 touches 34 -> 62 and stall
+21.3 -> 165.3 s (it crept back 0.15 m at a time instead of backing out the way it came). The 9 older worlds were
+identical but for `trap_1`. Sources `runs/sim/AISLE_in_base`, `AISLE_in_fix`, `FIX_30dec.txt` (git-ignored).
+
+**Under the tables (owner's picture).** The lidar slice passes under the table tops and between the legs, so the floor
+under the table blocks is mapped free. The camera marked the low table frames only along the aisles it drove (closer
+than 1.1 m); the ends of the blocks were never marked. On the final map the planner's free floor joins the aisle to
+(-5.47, -7.47) under the left block (81.8 m2 in one piece). The coverage agent counted that floor as 20-25 m2 of new
+floor and chose targets there 5 times (184-524 s); a failed target is remembered 60 s. Joining straight runs of camera
+marks across gaps under 0.55 m changed nothing on this map (the leak is at the block ends). Not fixed yet.
+
+New simulator worlds `aisle` (starts in the dead end) and `aisle_in` (drives in from the hall). Baseline, 4 seeds:
+`aisle` seed 1 wedged 221.7 s after turning in place into an unseen chair wheel (11 touches); `aisle_in` touches in 2 of
+4 runs. Simulation, not robot results.
+

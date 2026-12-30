@@ -492,5 +492,5 @@ def test_every_simulated_world_lies_inside_its_grid():
     room 2 had no east wall, lidar rays there returned nothing and the room was never mapped or entered."""
     from evaluation.limo_sim import world
     for name in ("lab", "labrover", "laboffice", "labchairs", "doors", "halfdoor", "people", "side_doors", "rooms6",
-                 "trap", "legs", "pocket"):
+                 "trap", "legs", "pocket", "aisle", "aisle_in"):
         world(name, np.random.default_rng(0))
