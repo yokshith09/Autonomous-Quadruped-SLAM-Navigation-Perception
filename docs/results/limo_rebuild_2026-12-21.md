@@ -503,3 +503,12 @@ back when that place is 0.4-3 m away. Test `test_backs_out_towards_the_last_plac
 
 The robot case (already facing the mouth) is not modelled by these worlds; the next robot run shows it.
 
+**Floor under tables: world `tables` and a rejected rule (30 Dec).** World `tables`: two table blocks whose legs the
+lidar sees and whose low frames (camera only) close them on every side. Baseline, 4 seeds, 600 s: 24 of 110 coverage
+targets lie under the tables (12 / 1 / 5 / 6 per seed); touches 1 / 0 / 109 / 36 (along a block's frame). Tried: no
+target on floor within 2 m of a long line of camera marks (>= 1 m) that the camera never saw as floor and the robot never
+drove. No effect in `tables` (12 / 1 / 5 / 6), lab worlds changed by +-1-5 points either way. Cause: the camera, 0.18 m
+high, sees over a low frame onto the floor behind it (40 % of the floor under a block in `tables`; up to 50 % around the
+targets of robot run 144914), so "never seen by the camera" does not mark floor under a table. Reverted. Sources
+`runs/sim/TB_base`, `TB_fix`, `TB_30dec.txt` (git-ignored). Open: L-S10.
+
