@@ -76,20 +76,24 @@ held while wheel odometry reads zero (ZUPT, `ros2_main.py`).
 
 Robot runs so far (`docs/results/limo_rebuild_2026-12-21.md` on `limo-ros2-robot`, sections 11-13):
 
-| | 151556 (460a112) | 154200 (2dd2e9a) | 161134 (d7549c0) | next run (217a4f5) |
+| | 151556 (460a112) | 154200 (2dd2e9a) | 161134 (d7549c0) | 144914 (217a4f5) |
 |---|---|---|---|---|
-| End (own estimate) | start, 0.05 m, 593 s | start, 0.04 m, 568 s | start, 0.03 m, 582 s | |
-| Driven m | 100.9 | 85.5 | 83.4 | |
-| Covered m2 (of mapped free) | 71.3 (137.0) | 64.5 (134.2) | 44.1 (127.8) | |
-| Rooms entered (counted as hall) | 5 (2) | 4 (2) | 5 (2) | |
-| Bumps stopped | 5 | 2 | 8 | |
-| Longest stall s | 19.1 | 55.1 | 95.7 | |
+| End (own estimate) | start, 0.05 m, 593 s | start, 0.04 m, 568 s | start, 0.03 m, 582 s | start, 0.04 m, 578 s |
+| Driven m | 100.9 | 85.5 | 83.4 | 98.4 |
+| Covered m2 (of mapped free) | 71.3 (137.0) | 64.5 (134.2) | 44.1 (127.8) | 72.4 (130.2) |
+| Rooms entered (counted as hall) | 5 (2) | 4 (2) | 5 (2) | 4 |
+| Bumps stopped | 5 | 2 | 8 | 2 |
+| Longest stall s | 19.1 | 55.1 | 95.7 | 23.0 |
 
-Fixes in the next run (217a4f5) since 161134: longer way round to a room for up to 120 s (`836ea99`); no room or target
+Fixes in run 144914 (217a4f5) since 161134: longer way round to a room for up to 120 s (`836ea99`); no room or target
 within 1.0 m of where it was boxed in, for the whole run (`2658ea9`); bump marks kept where touched again (`f322a91`).
 
 Simulator (`evaluation/limo_sim.py`, 9 worlds x 4 seeds, 0.25 m/s, 600 s): every room entered and home in all worlds
 except the `pocket` chair corner (0/4); touches in 5 of 36 runs (section 17). **Simulator results, not robot results.**
+
+Run 144914 lost about 75 s in an aisle dead end and chose targets under table blocks 5 times (the lidar sees
+under the tables); `limo_rebuild_2026-12-21.md` section 18 on `limo-ros2-robot`. Touches are not measured on the robot
+(no external truth): count them on video.
 
 ## 7. What must be written (honest limits)
 
