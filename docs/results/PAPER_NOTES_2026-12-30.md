@@ -74,16 +74,17 @@ Settings of the comparable robot runs: lab, `python3 ros2_main.py --max-speed 0.
 exists at 0.30 m), `return_home` true, `submap_keyframes` 8, `manhattan_gain` 0.0, camera max range 1.1 m. Position is
 held while wheel odometry reads zero (ZUPT, `ros2_main.py`).
 
-Robot runs so far (`docs/results/limo_rebuild_2026-12-21.md` on `limo-ros2-robot`, sections 11-13):
+Robot runs so far (`docs/results/limo_rebuild_2026-12-21.md` on `limo-ros2-robot`, sections 11-13, 18, 19):
 
-| | 151556 (460a112) | 154200 (2dd2e9a) | 161134 (d7549c0) | 144914 (217a4f5) |
-|---|---|---|---|---|
-| End (own estimate) | start, 0.05 m, 593 s | start, 0.04 m, 568 s | start, 0.03 m, 582 s | start, 0.04 m, 578 s |
-| Driven m | 100.9 | 85.5 | 83.4 | 98.4 |
-| Covered m2 (of mapped free) | 71.3 (137.0) | 64.5 (134.2) | 44.1 (127.8) | 72.4 (130.2) |
-| Rooms entered (counted as hall) | 5 (2) | 4 (2) | 5 (2) | 4 |
-| Bumps stopped | 5 | 2 | 8 | 2 |
-| Longest stall s | 19.1 | 55.1 | 95.7 | 23.0 |
+| | 151556 (460a112) | 154200 (2dd2e9a) | 161134 (d7549c0) | 144914 (217a4f5) | 164915 (303b09b) |
+|---|---|---|---|---|---|
+| End (own estimate) | start, 0.05 m, 593 s | start, 0.04 m, 568 s | start, 0.03 m, 582 s | start, 0.04 m, 578 s | start, 0.04 m, 792 s (finished by itself at 725 s; 900 s cap) |
+| Driven m | 100.9 | 85.5 | 83.4 | 98.4 | 136.4 |
+| Covered m2 (of mapped free) | 71.3 (137.0) | 64.5 (134.2) | 44.1 (127.8) | 72.4 (130.2) | 98.2 (130.8) |
+| Rooms entered (counted as hall) | 5 (2) | 4 (2) | 5 (2) | 4 | 4 |
+| Bumps stopped | 5 | 2 | 8 | 2 | 0 |
+| Longest stall s | 19.1 | 55.1 | 95.7 | 23.0 | 18.3 |
+| Scans with lidar point within 3 cm of body | | | 65 | 44 | 0 of 7936 |
 
 Fixes in run 144914 (217a4f5) since 161134: longer way round to a room for up to 120 s (`836ea99`); no room or target
 within 1.0 m of where it was boxed in, for the whole run (`2658ea9`); bump marks kept where touched again (`f322a91`).
@@ -94,6 +95,11 @@ except the `pocket` chair corner (0/4); touches in 5 of 36 runs (section 17). **
 Run 144914 lost about 75 s in an aisle dead end and chose targets under table blocks 5 times (the lidar sees
 under the tables); `limo_rebuild_2026-12-21.md` section 18 on `limo-ros2-robot`. Touches are not measured on the robot
 (no external truth): count them on video.
+
+Run 164915 (303b09b, after the back-out-direction change and map snapshots): no bump, no near-body scan, no recovery;
+the aisle was visited twice without trouble and no back-out ran, so the back-out change is untested on the robot; table
+hall targets were all reached but the under-table floor has no fix (L-S10 open). One run is one sample: repeats pending. Its cap was 900 s, the others 600 s,
+so driven and covered are not comparable one to one.
 
 ## 7. What must be written (honest limits)
 
