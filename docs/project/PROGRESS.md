@@ -805,3 +805,7 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   +-10.5 m grid. Rerun (4 seeds, `--hard --speed 0.25 --max-time 300`): room 2 entered and home 4 of 4, max stall
   11.7-17.3 s (was 181.5 s on seed 0); touches 9 / 0 / 18 / 0 on unseen chair wheels (L-S3). Robot code unchanged.
   Results: section 16 of `docs/results/limo_rebuild_2026-12-21.md`.
+- Same day, `lab`, `labchairs`, `laboffice` at 600 s (4 seeds each, `--hard --speed 0.25`, robot code 79526cf): every
+  room entered in all 12 runs, home 12 of 12, visited 86-93 % of the floor, max stall 7.0-16.6 s; touches only in
+  `laboffice` seed 0 (18, office-chair wheels at (4.8, -2.8) and (3.8, 5.6), L-S3). The 16-17 of 20 rooms in section
+  15 of the results file are 300 s runs. Source `runs/sim/RM_lab/` (git-ignored).
