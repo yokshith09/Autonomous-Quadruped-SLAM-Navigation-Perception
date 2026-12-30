@@ -66,7 +66,7 @@ runs of this version: 0.25 m/s with `--max-time 600` (all rooms), then 0.25 m/s 
 open items: L-S1 add worlds for the robot-run failures: done 29 Dec as `pocket` (results section 14), but no simulated run
 reaches the "given up twice" back-off yet; L-S6 withdrawn (29 Dec: the simulated body does back off after a touch; the
 stall comes from the robot's own marks around it); bump marks of a place touched twice are kept: done 29 Dec (`f322a91`); L-S7 no back-off when boxed in on the way home
-(`not force_return`); L-S8 rooms behind a half-open door are not entered (7 of 8 `pocket` runs); L-S2 the 9 cm box grazed in `doors` (1 of 4 runs); L-S3 chair
+(`not force_return`); L-S8 rooms behind a half-open door not entered: withdrawn 30 Dec (simulator bug: `pocket` walls lay outside the simulator grid; fixed, room 2 entered 4 of 4); L-S2 the 9 cm box grazed in `doors` (1 of 4 runs); L-S3 chair
 wheels no sensor sees (`laboffice`, 2 touches in 1 of 4 runs); L-S4 the hall left unexplored when rooms take the time
 (rooms-first order); L-S5 passing 5 mm beside things (EXEC_MARGIN) along door edges. **[owner]** next robot run, aisle gap
 measurement, memory between runs (yes/no).

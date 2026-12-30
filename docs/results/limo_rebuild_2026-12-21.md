@@ -405,3 +405,22 @@ last 0.6 m of its own path backwards. Seed 0 did not improve. A trace of the fir
 map marks beside and bump marks ahead within a few cm of the body, so the safety check refused its first turn. The
 stall starts at the contacts of 131.5 s; after them the body moves only 2-4 cm at a time, boxed in by its own marks
 (correction of section 14, 29 Dec). What would help there is not touching the unseen wheel.
+
+## 16. Correction: `pocket` world was cut off by the simulator grid (30 Dec 2026). **Not robot results**
+
+The simulator grid is +-8 m; `pocket` has walls to x = 10 m. `World.box` cut them off without a word, so room 2 had no
+east wall and its side walls stopped at 8 m. Lidar rays into room 2 returned nothing, its floor stayed unknown and the
+robot could not plan into it. Sections 14 and 15 ("room 2 not entered in 7 of 8 runs", seed 0 stall 181.5 s) measured
+this bug, not the robot. Fix: `World.box` now refuses boxes outside the grid (test
+`test_every_simulated_world_lies_inside_its_grid`; every other world fits, so their results are unchanged) and
+`pocket` uses a +-10.5 m grid. Same command as section 14 (door 80 deg), robot code unchanged (`79526cf`):
+
+| seed | touches | walked_into | driven m | visited % | rooms (room1, corner, room2) | home | end s | max stall s |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 9 | 0 | 47.5 | 86 | 1 0 1 | yes | 252 | 17.3 |
+| 1 | 0 | 0 | 47.2 | 84 | 1 0 1 | yes | 261 | 16.3 |
+| 2 | 18 | 1 | 39.8 | 86 | 1 0 1 | yes | 221 | 11.7 |
+| 3 | 0 | 0 | 54.1 | 88 | 1 0 1 | yes | 282 | 13.0 |
+
+Room 2 is entered and the robot is home in 4 of 4. Touches: unseen office-chair wheels at (5.71, 0.28) and
+(4.46, -0.49) (task L-S3). Source: `runs/sim/LS8_fix/` (git-ignored).
