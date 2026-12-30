@@ -56,8 +56,10 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - **Scene 2 does not pass through the building because it has no reason to** (run 20261230_012455, offline map
   check): the north doorway (x 0.75-1.35 at y 4.0) and the corridor and rooms behind it are mapped free on the
   robot's own map, seen through the openings from outside, so no frontier is left inside and the true path never
-  goes there. Exploration ends at mapped floor, not at driven floor. Passing through needs a goal of its own (a
-  target or a "drive through mapped passages" rule); the owner removed the route targets (D38). Decision needed.
+  goes there. The run also ended at the 2400 s limit with 142 frontiers left, so the existing patrol of never-walked
+  floor (`FrontierAgent._finish`) never started, and with `return_home` on it would go home first anyway. Passing
+  through needs time (a longer run, patrol before going home) or a reason to go there first; the owner removed the
+  route targets (D38). Owner decision needed.
 - **Wrong large loop closures** were the main failure mode before F61; the robust pose graph limits but does not
   eliminate them.
 - **Map recall in rubble is bounded**: a 2D slice sees only the near side of blocks; recall > 95 % against raw truth is

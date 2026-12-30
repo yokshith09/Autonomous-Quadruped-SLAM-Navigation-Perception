@@ -546,3 +546,6 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Run 20261230_012455, robot map vs true map: the north doorway and the passage behind it are mapped free, seen
   through the openings from outside; no frontier is left there, so frontier exploration never drives through.
   Passing through is a separate goal (D38 removed the route targets). `KNOWN_ISSUES.md` 3; owner decision needed.
+- Correction (same day): run 012455 ended at the 2400 s limit with 142 frontiers left; the patrol of never-walked floor
+  never started, and `return_home` would send the robot home before it. No code change; options listed in
+  `KNOWN_ISSUES.md` 3.
