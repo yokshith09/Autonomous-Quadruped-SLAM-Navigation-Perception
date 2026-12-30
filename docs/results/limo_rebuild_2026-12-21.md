@@ -424,3 +424,24 @@ this bug, not the robot. Fix: `World.box` now refuses boxes outside the grid (te
 
 Room 2 is entered and the robot is home in 4 of 4. Touches: unseen office-chair wheels at (5.71, 0.28) and
 (4.46, -0.49) (task L-S3). Source: `runs/sim/LS8_fix/` (git-ignored).
+
+## 17. All 9 worlds after the grid fix, 600 s (30 Dec 2026). **Not robot results**
+
+`python -m evaluation.limo_sim doors lab labchairs laboffice labrover legs people trap pocket --seeds 4 --hard --speed
+0.25 --max-time 600`, robot code `79526cf` (unchanged since section 15). Source `runs/sim/FINAL_30dec.txt` (git-ignored).
+
+| world | touches (runs) | every room entered | home | max stall s | floor visited % |
+|---|---|---|---|---|---|
+| doors | 10 (1) | 4/4 | 4/4 | 19.0 | 88-94 |
+| lab | 0 (0) | 4/4 | 4/4 | 16.6 | 87-93 |
+| labchairs | 0 (0) | 4/4 | 4/4 | 13.8 | 87-92 |
+| laboffice | 18 (1) | 4/4 | 4/4 | 14.7 | 86-92 |
+| labrover | 2 (1) | 4/4 | 4/4 | 29.1 | 88-93 |
+| legs | 0 (0) | 4/4 | 4/4 | 19.9 | 90-97 |
+| people | 0 (0) | 4/4 | 4/4 | 17.8 | 88-90 |
+| pocket | 27 (2) | room 2 4/4; the chair corner 0/4 | 4/4 | 18.1 | 84-91 |
+| trap | 0 (0) | 4/4 | 4/4 | 14.6 | 89-97 |
+
+Touches are in 5 of 36 runs: the 9 cm box in `doors` (L-S2), office-chair wheels no sensor sees (`laboffice`,
+`pocket`, L-S3), the rover in `labrover`. The `pocket` chair corner (three office chairs and a low box) is never
+entered; its floor is visited from outside.
