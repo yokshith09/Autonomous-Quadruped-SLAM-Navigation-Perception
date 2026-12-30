@@ -677,33 +677,32 @@ class ICPPoseEstimator:
             and abs(dyaw) <= self.max_step_rotation
         )
 
-        has_odom = (abs(odom_dx) > 1e-6 or abs(odom_dy) > 1e-6 or abs(odom_dyaw) > 1e-6)
-        valid = full_icp_ok
-        if has_odom:
-            # Gyro carries yaw. The 3-DoF ICP yaw only bleeds out gyro bias while the body is not turning
-            # fast: with a narrow-FOV camera, rotation and sideways slide are near-degenerate.
-            yaw_gap = wrap_angle(dyaw - odom_dyaw)
-            slow_turn = abs(odom_dyaw) < math.radians(1.0)
-            w = self.icp_yaw_weight if (full_icp_ok and slow_turn and abs(yaw_gap) <= self.max_yaw_disagreement) else 0.0
-            dyaw = wrap_angle(odom_dyaw + w * yaw_gap)
-            # Translation from ICP with rotation held at the fused yaw; odometry only seeds and gates it.
-            valid = False
-            if self.use_point_to_line:
-                guess = np.array([[math.cos(dyaw), -math.sin(dyaw), dx_local],
-                                  [math.sin(dyaw), math.cos(dyaw), dy_local],
-                                  [0.0, 0.0, 1.0]])
-                t_fixed, rmse_fixed, corr_fixed = icp_point_to_line(
-                    scan, target, target_normals, initial_guess=guess, fixed_rotation=True)
-                tx, ty = t_fixed[0, 2], t_fixed[1, 2]
-                gate = self.max_trans_disagreement + self.trans_disagreement_ratio * math.hypot(dx_local, dy_local)
-                if (corr_fixed >= 20 and np.isfinite(rmse_fixed) and rmse_fixed <= self.max_rmse
-                        and math.hypot(tx - dx_local, ty - dy_local) <= gate):
-                    aligned = (t_fixed[:2, :2] @ scan.T).T + t_fixed[:2, 2]
-                    kept = np.array([tx - dx_local, ty - dy_local])
-                    if self.degeneracy_filter:
-                        kept = project_out_degenerate(kept, aligned, target, target_normals)
-                    dx, dy = dx_local + kept[0], dy_local + kept[1]
-                    rmse, correspondences, valid = rmse_fixed, corr_fixed, True
+        # Odometry is summed between updates, so zero odometry says the body did not move: it gates ICP like any
+        # other reading. Free 3-DoF ICP with only the 0.80 m step limit jumped the pose 14.6 cm (run 20261229_223030).
+        # Gyro carries yaw. The 3-DoF ICP yaw only bleeds out gyro bias while the body is not turning
+        # fast: with a narrow-FOV camera, rotation and sideways slide are near-degenerate.
+        yaw_gap = wrap_angle(dyaw - odom_dyaw)
+        slow_turn = abs(odom_dyaw) < math.radians(1.0)
+        w = self.icp_yaw_weight if (full_icp_ok and slow_turn and abs(yaw_gap) <= self.max_yaw_disagreement) else 0.0
+        dyaw = wrap_angle(odom_dyaw + w * yaw_gap)
+        # Translation from ICP with rotation held at the fused yaw; odometry only seeds and gates it.
+        valid = False
+        if self.use_point_to_line:
+            guess = np.array([[math.cos(dyaw), -math.sin(dyaw), dx_local],
+                              [math.sin(dyaw), math.cos(dyaw), dy_local],
+                              [0.0, 0.0, 1.0]])
+            t_fixed, rmse_fixed, corr_fixed = icp_point_to_line(
+                scan, target, target_normals, initial_guess=guess, fixed_rotation=True)
+            tx, ty = t_fixed[0, 2], t_fixed[1, 2]
+            gate = self.max_trans_disagreement + self.trans_disagreement_ratio * math.hypot(dx_local, dy_local)
+            if (corr_fixed >= 20 and np.isfinite(rmse_fixed) and rmse_fixed <= self.max_rmse
+                    and math.hypot(tx - dx_local, ty - dy_local) <= gate):
+                aligned = (t_fixed[:2, :2] @ scan.T).T + t_fixed[:2, 2]
+                kept = np.array([tx - dx_local, ty - dy_local])
+                if self.degeneracy_filter:
+                    kept = project_out_degenerate(kept, aligned, target, target_normals)
+                dx, dy = dx_local + kept[0], dy_local + kept[1]
+                rmse, correspondences, valid = rmse_fixed, corr_fixed, True
 
         if valid and not submap and self.standing_updates >= self.standing_hold_updates:
             # Standing, scan-to-scan: each accepted step moves the reference, so the gyro-bias rotation that
