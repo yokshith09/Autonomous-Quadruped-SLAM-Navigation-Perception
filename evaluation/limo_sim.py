@@ -42,6 +42,8 @@ class World:
         self.people = []              # (x0, y0, x1, y1, speed): walks between the two points
 
     def box(self, x0, y0, x1, y1, v=TALL):
+        if max(abs(x0), abs(y0), abs(x1), abs(y1)) > self.half:
+            raise ValueError(f"box ({x0}, {y0}, {x1}, {y1}) is outside the +-{self.half} m grid")
         i = lambda q: int(round((q + self.half) / R))
         self.g[i(min(y0, y1)):max(i(max(y0, y1)), i(min(y0, y1)) + 1),
                i(min(x0, x1)):max(i(max(x0, x1)), i(min(x0, x1)) + 1)] = v
@@ -179,6 +181,7 @@ def world(name, rng):
     if name == "pocket":      # modelled on robot run limo_20261222_161134 (not a copy of its map): a corner with office
                               # chairs and a low box at the wall (boxed in 64-170 s), and a second room behind a 0.80 m
                               # doorway with a door open 80 deg and a door stop no sensor sees (touched at 262-310 s)
+        w = World(half=10.5)                              # walls reach x = 10 m
         for a in ((-1, -2, 10, -2), (-1, 2, 10, 2), (-1, -2, -1, 2), (10, -2, 10, 2)):
             w.wall(*a)
         w.wall(6.0, -2.0, 6.0, 0.6)

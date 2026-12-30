@@ -485,3 +485,12 @@ def test_waits_for_a_person_but_not_for_furniture():
     seen = mv.points(person, *cells(person))
     assert len(seen) == 2 and len(mv.points(person[:1], *cells(person[:1]))) == 0       # one beam alone is noise
     assert not mv.clear(seen, 0.15, 0.0) and mv.clear(seen, -0.15, 0.0) and mv.clear(seen[:0], 0.15, 0.0)
+
+
+def test_every_simulated_world_lies_inside_its_grid():
+    """A wall outside the simulator's grid was cut off without a word: `pocket` reaches x = 10 m on a +-8 m grid, so
+    room 2 had no east wall, lidar rays there returned nothing and the room was never mapped or entered."""
+    from evaluation.limo_sim import world
+    for name in ("lab", "labrover", "laboffice", "labchairs", "doors", "halfdoor", "people", "side_doors", "rooms6",
+                 "trap", "legs", "pocket"):
+        world(name, np.random.default_rng(0))

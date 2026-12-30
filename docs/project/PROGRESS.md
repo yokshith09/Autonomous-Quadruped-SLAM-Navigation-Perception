@@ -795,3 +795,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   touch (trajectory of `pocket` seed 0); it stays because camera, map and bump marks surround it.
 - `wip/limo-bump-marks` (f322a91 + 9b577c5) merged into `limo-ros2-robot`: 8-world batch identical to SB, `pocket` seed 0
   touches 57 -> 29. Retrace escape rejected (results section 15).
+
+### 2026-12-30 - LIMO simulator: `pocket` walls were outside the simulator grid (L-S8 withdrawn)
+
+- Traced why room 2 of `pocket` was never entered: the robot reached the doorway, but the cells behind it were never
+  passed by a lidar ray (log-odds 0.0). The simulator grid is +-8 m and the world's walls reach x = 10 m; `World.box`
+  cut them off silently, so rays into room 2 returned nothing.
+- Fix in `evaluation/limo_sim.py` only (test first, 156 tests pass): boxes outside the grid raise; `pocket` uses a
+  +-10.5 m grid. Rerun (4 seeds, `--hard --speed 0.25 --max-time 300`): room 2 entered and home 4 of 4, max stall
+  11.7-17.3 s (was 181.5 s on seed 0); touches 9 / 0 / 18 / 0 on unseen chair wheels (L-S3). Robot code unchanged.
+  Results: section 16 of `docs/results/limo_rebuild_2026-12-21.md`.
