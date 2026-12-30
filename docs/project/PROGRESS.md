@@ -549,3 +549,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Correction (same day): run 012455 ended at the 2400 s limit with 142 frontiers left; the patrol of never-walked floor
   never started, and `return_home` would send the robot home before it. No code change; options listed in
   `KNOWN_ISSUES.md` 3.
+
+## 2026-12-30 - published comparisons re-checked for the paper; TUM rerun
+
+- Re-read in the source: [MM] IROS 2021 Table IV (values match; RMSE ATE after Horn SE(3) alignment, mean of 10 runs),
+  [A1] arXiv preprint Table 2 (values match; APE with evo after alignment, ~5 m paths). Venues from arXiv records.
+- TUM Pioneer rerun on 5376648: scene-1 settings 24.3 cm, scene-2 settings 23.0 cm (was 40.5 / 25.9 cm before F86;
+  `pioneer_slam` 69.5 cm on 3ee8edf vs 19.2 cm now). The 26.15 / 40.8 cm noted earlier today had no saved source and
+  is replaced. Wheel odometry 28.7 cm unchanged.
+- Verdicts and caveats for every comparison: `docs/results/paper_comparisons_2026-12-30.md`.

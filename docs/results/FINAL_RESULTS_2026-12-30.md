@@ -90,7 +90,7 @@ reload the run took a different route (032428). So sample A and sample B are two
 
 | Source | Metric | Value | Like-for-like? |
 |---|---|---|---|
-| TUM RGB-D Pioneer (MM, RTAB-Map / OpenVSLAM / ORB-SLAM3) | ATE RMSE, 4 sequences, mean | 28.7 / 39.2 / 172.0 cm | **Ours on the same sequences: 26.15 cm** (scene 2 settings; 16.1 / 22.9 / 38.3 / 27.3), 40.8 cm with scene 1 settings; wheel odometry 28.7 cm |
+| TUM RGB-D Pioneer (MM, RTAB-Map / OpenVSLAM / ORB-SLAM3) | ATE RMSE, 4 sequences, mean | 28.7 / 39.2 / 172.0 cm | **Ours on the same sequences (code 5376648, with F86): 23.0 cm** (scene 2 settings; 15.2 / 23.1 / 33.2 / 20.4), 24.3 cm with scene 1 settings; wheel odometry 28.7 cm. Caveats: `paper_comparisons_2026-12-30.md` |
 | A1 quadruped SLAM (Cartographer) | ATE RMSE, ~5 m paths | 4.0-139.7 cm | same metric, real lidar, short paths |
 | Explore-Bench | time to 90 / 99 % explored | 124-230 / 145-537 s | other maps, 360 deg lidar: pattern only |
 

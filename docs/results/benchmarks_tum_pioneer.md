@@ -24,3 +24,13 @@ Findings
 - Scene-1 settings: the heading prior assumes walls at right angles to the start heading; it hurts in this hall.
 - Not TUM-tuned; both existing profiles reported. Ours uses wheel odometry, the visual systems do not.
 - Next: make scan matching gain clearly over good wheel odometry on real Kinect data (noise model, acceptance gate).
+
+## Rerun 30 Dec 2026 (code 5376648, includes F86)
+
+| System | 360 | slam | slam2 | slam3 | Average |
+|---|---|---|---|---|---|
+| Ours, scene-1 settings | 17.8 | 19.2 | 38.3 | 21.7 | 24.3 |
+| Ours, scene-2 settings | 15.2 | 23.1 | 33.2 | 20.4 | 23.0 |
+
+Source `tum_pioneer_2026-12-30.json`. The table above is history (before F86: `pioneer_slam` 69.5 cm on 3ee8edf, 19.2 cm
+now). Caveats for the paper: `paper_comparisons_2026-12-30.md`.

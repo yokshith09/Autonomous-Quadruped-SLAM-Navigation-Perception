@@ -1,0 +1,7 @@
+{"note": "ATE RMSE (m) after rigid 2D alignment (python -m evaluation.tum_pioneer), code 5376648 (includes F86). Scene-1 settings = code defaults; scene-2 settings = --set manhattan_gain=0.0 --set icp_yaw_weight=0.0 --set submap_keyframes=16. One deterministic replay per sequence. Wheel odometry scored the same way.",
+ "commit": "5376648",
+ "rows": [
+  {"label": "Wheel odometry only (Pioneer)", "input": "wheel odometry", "values": {"pioneer_360": 0.163, "pioneer_slam": 0.190, "pioneer_slam2": 0.585, "pioneer_slam3": 0.210}},
+  {"label": "Ours, scene-1 settings", "input": "depth scan + wheel odometry", "values": {"pioneer_360": 0.178, "pioneer_slam": 0.192, "pioneer_slam2": 0.383, "pioneer_slam3": 0.217}},
+  {"label": "Ours, scene-2 settings", "input": "depth scan + wheel odometry", "values": {"pioneer_360": 0.152, "pioneer_slam": 0.231, "pioneer_slam2": 0.332, "pioneer_slam3": 0.204}}],
+ "check": "pioneer_slam with scene-1 settings on 3ee8edf (before F86): 0.695 m; on 5376648: 0.192 m"}
