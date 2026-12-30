@@ -493,17 +493,17 @@ def path_target(path, target_msg, pose, ahead_m=0.8):
     return c * dx + s * dy, -s * dx + c * dy
 
 
-def route_agent_prints(log_path):
-    """Agents' own messages go to agent_log.txt (all of them, with time); the terminal keeps the decisions and
-    warnings, not the periodic statistics lines that hid them."""
+def route_agent_prints(log_path, clock):
+    """Agents' own messages go to agent_log.txt (all of them, with the mission time of clock[0], the same as
+    log_event; run limo_20261230_144914 had them 10 s ahead); the terminal keeps the decisions and warnings, not the
+    periodic statistics lines that hid them."""
     log = open(log_path, "a", encoding="utf-8")
-    t0 = time.monotonic()
     quiet = ("[MAPPING] Grid:", "Knowledge Graph:", "] State:", "[SLAM", "A* Path computed", "Detected new object",
              "Proximity safety envelope")
 
     def agent_print(*a, **k):
         line = " ".join(str(x) for x in a)
-        log.write(f"{time.monotonic() - t0:9.2f} {line.strip()}\n")
+        log.write(f"{time.monotonic() - clock[0]:9.2f} {line.strip()}\n")
         log.flush()
         if not any(q in line for q in quiet):
             builtins.print(*a, **k)
@@ -652,7 +652,8 @@ def main(argv=None):
         io.create_subscription(CameraInfo, args.depth_info_topic, depth.on_info, qos_profile_sensor_data)
         perception.extra_obstacles = lambda: depth.near_points_base(slam.pose_estimator.pose)
         locomotion.robot.extra_points = perception.extra_obstacles
-    agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"))
+    clock = [time.monotonic()]             # set to the mission start below
+    agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"), clock)
     bag = None
     if args.record:
         bag = subprocess.Popen(["ros2", "bag", "record", "-o", os.path.join(run_dir, "bag"), args.scan_topic,
@@ -751,7 +752,7 @@ def main(argv=None):
             return 2
     spin(io, rclpy)
     io.take_gyro_dyaw()
-    t0 = time.monotonic()
+    t0 = clock[0] = time.monotonic()
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
     cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
@@ -944,7 +945,12 @@ def main(argv=None):
                     elif tgt is not None:
                         man_fail += 1
                         man_tries, man_wait, man_back_until = 0, t + 2.0, t + 12.0
-                        log_event(agent_log, t, "  [MANOEUVRE] no way towards this target from here: choosing another")
+                        near = lambda q: 0 if q is None or len(q) == 0 else int(np.count_nonzero(np.maximum(
+                            np.abs(q[:, 0]) - local_motion.HL, np.abs(q[:, 1]) - local_motion.HW) < 0.15))
+                        log_event(agent_log, t, "  [MANOEUVRE] no way towards this target from here: choosing another "
+                                  f"(points within 15 cm of the body: lidar {near(robot.scan_points())}, camera "
+                                  f"{near(robot.extra_points() if robot.extra_points else None)}, map and bump marks "
+                                  f"{near(map_points_near(1.2))}, bump marks kept {len(bumps.points)})")
                         bus.publish("mission/event", MissionEventMsg(timestamp=t, event_type="ROBOT_STUCK",
                                                                      details={"x": pz.x, "y": pz.y}))
                         gave_up.append((t, pz.x, pz.y))

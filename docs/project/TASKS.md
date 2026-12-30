@@ -70,6 +70,12 @@ stall comes from the robot's own marks around it); bump marks of a place touched
 wheels no sensor sees (`laboffice`, 2 touches in 1 of 4 runs); L-S4 the hall left unexplored when rooms take the time
 (rooms-first order); L-S5 passing 5 mm beside things (EXEC_MARGIN) along door edges. **[owner]** next robot run, aisle gap
 measurement, memory between runs (yes/no).
+30 Dec 2026: robot run 144914 of `217a4f5` evaluated (results section 18): back at start, 72.4 m2 covered, 2 bumps,
+longest stall 23 s. Open: L-S9 aisle dead end too narrow to turn in (75 s lost; the next run's log names the blocking
+marks); L-S10 floor under table blocks mapped free and chosen as target 5 times (fix not chosen yet: remember a target
+given up at a camera mark for the whole run, or no target on lidar-only floor among legs). **[owner]** next runs:
+`--max-time 1200` (whole lab), 3 repeats with the final code, scenarios (half-open door, a person, chairs in the aisle,
+tight start), one other area; tape the end distance, count touches on video.
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 

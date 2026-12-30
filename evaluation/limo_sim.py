@@ -196,6 +196,16 @@ def world(name, rng):
             w.office_chair(cx, cy, turn=0.5 * k)
         w.chair(8.5, -1.2)
         return w, (0.0, 0.0, 0.0), {"room1": (-1, -2, 6, 2), "corner": (4.0, -2, 6, -0.6), "room2": (6, -2, 10, 2)}
+    if name in ("aisle", "aisle_in"):   # modelled on robot run limo_20261230_144914 (311-386 s): the dead end of an aisle, a wall on
+                              # one side, office chairs on the other (about 0.5 m of floor between their arms and the
+                              # wall), stools closing the end; the open floor is behind the robot
+        for a in ((-6, -3, -2.5, -3), (-6, 3, -2.5, 3), (-6, -3, -6, 3), (-2.5, -3, -2.5, -1.2), (-2.5, 0.3, -2.5, 3),
+                  (-2.5, 0.3, 1.2, 0.3), (-2.5, -1.2, 1.2, -1.2), (1.2, -1.2, 1.2, 0.3)):
+            w.wall(*a)
+        for k, (cx, cy) in enumerate(((-1.6, -0.5), (-0.8, -0.5), (0.0, -0.5), (0.75, 0.0), (0.8, -0.6))):
+            w.office_chair(cx, cy, turn=0.3 + 0.5 * k)
+        start = (-0.2, -0.03, 0.0) if name == "aisle" else (-4.5, -0.3, 0.0)    # aisle_in: drives in as the robot did
+        return w, start, {"aisle": (-2.5, -1.2, 1.2, 0.3), "hall": (-6, -3, -2.5, 3)}
     raise SystemExit(f"unknown world {name}")
 
 
