@@ -558,3 +558,12 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   `pioneer_slam` 69.5 cm on 3ee8edf vs 19.2 cm now). The 26.15 / 40.8 cm noted earlier today had no saved source and
   is replaced. Wheel odometry 28.7 cm unchanged.
 - Verdicts and caveats for every comparison: `docs/results/paper_comparisons_2026-12-30.md`.
+
+## 2026-12-30 (evening): document fixes T1-T7, T9, T29; scene 2 building goal dropped (D39); paper notes
+
+- Owner dropped "scene 2 passes through the building" (D39; T10 dropped). Owner is doing a LIMO robot run on `limo-ros2-robot` `217a4f5`.
+- T1-T7: README, Phase II report and both slide decks corrected (building claim, actual agent rates, error handling, 6 joints, return to start added after the final runs, per-scene median step, planned parts marked). TC-02 is now "Partial". Figures still say 12 joints; report PDF not rebuilt (`KNOWN_ISSUES.md` correction 2026-12-30).
+- T9 found already done (scene committed `3462a74`); T29 done (`truth_eval.json` restored in the main checkout).
+- T27 row: the 26.15 / 40.8 cm TUM numbers withdrawn; 23.0 / 24.3 cm (code 5376648) are the current ones.
+- New `docs/results/PAPER_NOTES_2026-12-30.md`: settings, metric definitions, sources, comparability, what must and must not be written.
+

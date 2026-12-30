@@ -76,7 +76,7 @@
 
 \section{Abstract}
 \noindent
-Before people enter a crime scene, a hostage site or a collapsed building, first responders need two things: a map of the place and an idea of what is happening inside. This project builds a first-response quadruped robot that provides both. The robot enters an unknown indoor or rubble scene, works out where it is, maps the scene and explores it without an operator steering it. It carries one Kinect (depth and colour), a gyro and leg odometry, with no lidar. Seven cooperating agents on a message bus (perception, SLAM, mapping, frontier exploration, path planning, locomotion, supervision) run at 20 Hz on a CPU. A scene-understanding module reads colour video and answers three questions: is a crime taking place, what kind of emergency is it, and which of 13 crime types is it. It is a VideoMamba-Small network with a HorNet gated convolution in its last eight layers. The same navigation code was evaluated in two simulated environments, a 10 $\times$ 10 m building and a 16 $\times$ 16 m rescue field with rubble and a damaged building. Averaged over both, the position error is 21.8 cm, map precision 80.4\%, map F1 78.0\% and floor coverage 90.0\%, with no collisions; on the same recordings odometry alone drifts 153.6 cm. On the public UCF-Crime test set, scene understanding separates crime from normal video with 90.43\% AUC, names the kind of emergency in 62.62\% of crime videos and the exact crime in 43.10\%, next to 41.43\% and 47.14\% for two recent CLIP-based methods. Navigation is verified in simulation and scene understanding on recorded surveillance video.
+Before people enter a crime scene, a hostage site or a collapsed building, first responders need two things: a map of the place and an idea of what is happening inside. This project builds a first-response quadruped robot that provides both. The robot enters an unknown indoor or rubble scene, works out where it is, maps the scene and explores it without an operator steering it. It carries one Kinect (depth and colour), a gyro and leg odometry, with no lidar. Seven cooperating agents on a message bus (perception, SLAM, mapping, frontier exploration, path planning, locomotion, supervision) run in a 20 Hz loop on a CPU. A scene-understanding module reads colour video and answers three questions: is a crime taking place, what kind of emergency is it, and which of 13 crime types is it. It is a VideoMamba-Small network with a HorNet gated convolution in its last eight layers. The same navigation code was evaluated in two simulated environments, a 10 $\times$ 10 m building and a 16 $\times$ 16 m rescue field with rubble and a damaged building. Averaged over both, the position error is 21.8 cm, map precision 80.4\%, map F1 78.0\% and floor coverage 90.0\%, with no collisions; on the same recordings odometry alone drifts 153.6 cm. On the public UCF-Crime test set, scene understanding separates crime from normal video with 90.43\% AUC, names the kind of emergency in 62.62\% of crime videos and the exact crime in 43.10\%, next to 41.43\% and 47.14\% for two recent CLIP-based methods. Navigation is verified in simulation and scene understanding on recorded surveillance video.
 
 % --- 2. PROBLEM DEFINITION & REQUIREMENT ANALYSIS ---
 \section{Problem Definition \& Requirement Analysis}
@@ -104,7 +104,7 @@ Before people enter a crime scene, a hostage site or a collapsed building, first
         \hline
         \textbf{Req. ID} & \textbf{Category} & \textbf{Requirement Specification} \\
         \hline
-        FR-01 & Functional & Explore an unknown scene without operator steering until no reachable frontier is left, then return to the start point (or a point given by the operator). \\
+        FR-01 & Functional & Explore an unknown scene without operator steering until no reachable frontier is left, then return to the start point (or a point given by the operator); the return was added after the final runs and is unit tested only. \\
         \hline
         FR-02 & Functional & Estimate the robot pose and build a 2D occupancy map (5 cm cells) from depth, gyro and leg odometry. \\
         \hline
@@ -118,7 +118,7 @@ Before people enter a crime scene, a hostage site or a collapsed building, first
         \hline
         FR-07 & Functional & For a crime, report the kind of emergency, the three most likely crime types out of 13 and the moment in the video where the evidence is strongest. \\
         \hline
-        NFR-01 & Non-Functional & Real-time navigation: whole control step at 20 Hz; median step 29 ms on a PC CPU, no GPU. \\
+        NFR-01 & Non-Functional & Real-time navigation: whole control step at 20 Hz; median step 33.8 ms (scene 1) / 22.5 ms (scene 2) on a PC CPU, no GPU. \\
         \hline
         NFR-02 & Non-Functional & Scene understanding: one 8-frame clip in 58 ms on a Tesla V100 GPU. \\
         \hline
@@ -135,7 +135,7 @@ Before people enter a crime scene, a hostage site or a collapsed building, first
 
 \subsection{End-to-End Application Architecture}
 \noindent
-The robot's sensor is a Kinect with a depth camera and a colour camera that share the same 60 degree view. Figure~\ref{fig:arch} shows the pipeline from a depth frame to joint commands. The perception agent turns each depth frame into a 2D scan of the obstacle band above the floor. The SLAM agent predicts the pose from leg odometry and gyro, corrects it by matching the scan to a submap of recent keyframes and publishes it. The mapping agent writes the scan into the occupancy grid and segments rooms and doorways. The frontier agent picks the next goal (an operator route waypoint, otherwise a safe viewpoint that sees unknown space), the planning agent computes an A* path and the locomotion agent walks it with a trot gait, watching for stalls and floor edges; its leg odometry and gyro feed back into the SLAM prediction. The supervisor sits above the pipeline and keeps the mission state, a knowledge graph of rooms and an event timeline. The agents are not a chain: they never call each other, each one reads the latest messages on one publish-subscribe bus and publishes its own (the topic is shown in each agent's box), and one 20 Hz scheduler runs every agent at its own rate. Figure~\ref{fig:system} places navigation inside the whole system.
+The robot's sensor is a Kinect with a depth camera and a colour camera that share the same 60 degree view. Figure~\ref{fig:arch} shows the pipeline from a depth frame to joint commands. The perception agent turns each depth frame into a 2D scan of the obstacle band above the floor. The SLAM agent predicts the pose from leg odometry and gyro, corrects it by matching the scan to a submap of recent keyframes and publishes it. The mapping agent writes the scan into the occupancy grid and segments rooms and doorways. The frontier agent picks the next goal (an operator route waypoint, otherwise a safe viewpoint that sees unknown space), the planning agent computes an A* path and the locomotion agent walks it with a trot gait, watching for stalls and floor edges; its leg odometry and gyro feed back into the SLAM prediction. The supervisor sits above the pipeline and keeps the mission state, a knowledge graph of rooms and an event timeline. The agents are not a chain: they never call each other, each one reads the latest messages on one publish-subscribe bus and publishes its own (the topic is shown in each agent's box), and one 20 Hz scheduler runs every agent at its own rate (perception, SLAM, mapping and locomotion 20 Hz, planning 4 Hz, frontier and supervisor 2 Hz). Figure~\ref{fig:system} places navigation inside the whole system.
 
 Scene understanding works on colour video. It cuts a video into short clips and passes each clip through the recognition network of Figure~\ref{fig:model}. Its answer has three levels: crime or no crime, the kind of emergency, and the crime type with the time at which it is most visible.
 
@@ -156,7 +156,7 @@ Scene understanding works on colour video. It cuts a video into short clips and 
 \begin{figure}[H]
     \centering
     \figorbox{fig_control_flow.png}{0.7\textwidth}{Control flow diagram: figures/fig\_control\_flow.png}
-    \caption{Control flow of one exploration mission (20 Hz loop); when exploration is complete the robot returns to its start point}
+    \caption{Control flow of one exploration mission (20 Hz loop); when exploration is complete the robot returns to its start point (added after the final runs; unit tested only)}
     \label{fig:flow}
 \end{figure}
 
@@ -262,7 +262,7 @@ Scene understanding works on colour video. It cuts a video into short clips and 
         \hline
         TC-01 & Full autonomous exploration (scene 1) & Start in unknown 10 $\times$ 10 m building, 30 min & 94.2\% of floor mapped, 0 collisions, 1 stall recovered, ATE 14.8 cm & Pass \\
         \hline
-        TC-02 & Rescue field, operator route through the building (scene 2) & 70-waypoint route, rubble, 40 min & Through the building (in at 218 s, out of the north doorway at 594 s), 59 of 70 waypoints, 0 collisions, 5 stalls recovered & Pass \\
+        TC-02 & Rescue field, operator route into the building (scene 2) & 70-waypoint route, rubble, 40 min & Reached the building's inner room through its north gap; did not cross the building from south to north; 59 of 70 waypoints (counted on the estimated pose), 0 collisions, 5 stalls recovered & Partial \\
         \hline
         TC-03 & Module integration (SLAM replay) & Replay stored recordings through SLAM & Reproduces live ATE exactly (11.7 / 12.3 cm) & Pass \\
         \hline
@@ -286,7 +286,7 @@ Scene understanding works on colour video. It cuts a video into short clips and 
 
 \subsection{Navigation and Mapping Results: Scene 1, Scene 2 and Average}
 \noindent
-One system with the same code in both environments; only the scene profile differs. Both runs use the current code. Earlier best runs: scene 1 run 34 (11.7 cm, F1 95.9\%, older code and a start heading 2 degrees different; run 34's code from today's start gives 32.0 cm) and scene 2 run 19 (12.3 cm over its first 12 minutes).
+One system with the same code in both environments; only the scene profile differs. Both runs are from before return to start was added (it is unit tested only). Earlier best runs: scene 1 run 34 (11.7 cm, F1 95.9\%, older code and a start heading 2 degrees different; run 34's code from today's start gives 32.0 cm) and scene 2 run 19 (12.3 cm over its first 12 minutes).
 
 \begin{table}[H]
     \centering
@@ -294,7 +294,7 @@ One system with the same code in both environments; only the scene profile diffe
     \renewcommand{\arraystretch}{1.2}
     \begin{tabular}{|p{4.8cm}|p{2.8cm}|p{4.6cm}|p{2.2cm}|}
         \hline
-        \textbf{Metric} & \textbf{Scene 1: building} & \textbf{Scene 2: rescue field (through the building)} & \textbf{Average (final)} \\
+        \textbf{Metric} & \textbf{Scene 1: building} & \textbf{Scene 2: rescue field} & \textbf{Average (final)} \\
         \hline
         Run length / distance & 1800 s / 156.1 m & 2400 s / 134.7 m & - \\
         \hline
@@ -392,15 +392,15 @@ Depth noise, missing points and leg-odometry errors are absorbed by scan matchin
         \hline
         \textbf{Agent} & \textbf{Rate} & \textbf{Scene 1 median / 95th pct.} & \textbf{Scene 2 median / 95th pct.} & \textbf{Share of agent time} \\
         \hline
-        Perception (depth to scan) & 10 Hz & 5.6 / 14.3 ms & 4.0 / 8.4 ms & 21\% \\
+        Perception (depth to scan) & 20 Hz & 5.6 / 14.3 ms & 4.0 / 8.4 ms & 21\% \\
         \hline
-        SLAM & 10 Hz & 9.9 / 27.4 ms & 5.9 / 14.4 ms & 26 to 38\% \\
+        SLAM & 20 Hz & 9.9 / 27.4 ms & 5.9 / 14.4 ms & 26 to 38\% \\
         \hline
-        Mapping & 10 Hz & 0.5 / 4.4 ms & 0.5 / 3.8 ms & 3 to 6\% \\
+        Mapping & 20 Hz & 0.5 / 4.4 ms & 0.5 / 3.8 ms & 3 to 6\% \\
         \hline
-        Frontier & 1 Hz & 16.4 / 33.0 ms & 5.3 / 47.8 ms & 5 to 6\% \\
+        Frontier & 2 Hz & 16.4 / 33.0 ms & 5.3 / 47.8 ms & 5 to 6\% \\
         \hline
-        Planning & 5 Hz & 0.3 / 4.4 ms & 0.3 / 11.0 ms & 1 to 11\% \\
+        Planning & 4 Hz & 0.3 / 4.4 ms & 0.3 / 11.0 ms & 1 to 11\% \\
         \hline
         Locomotion & 20 Hz & 9.3 / 18.1 ms & 7.3 / 10.1 ms & 31\% \\
         \hline
@@ -462,7 +462,7 @@ Depth noise, missing points and leg-odometry errors are absorbed by scan matchin
         \hline
         Collisions & 0 & 0 & 0 & 0 & 0 / 0 \\
         \hline
-        Through the damaged building & - & - & yes & no & - \\
+        Inside the damaged building & - & - & inner room (north gap) & south edge only & - \\
         \hline
     \end{tabular}
     \caption{Exploration: our method against nearest-frontier exploration, same scenes and time}
@@ -478,7 +478,7 @@ Depth noise, missing points and leg-odometry errors are absorbed by scan matchin
 \end{figure}
 
 \noindent
-Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scene 1) and is the only one to pass through the building. In scene 1 the map scores are equal (F1 88.8 against 89.1\%): in a building every method eventually sees the same walls; the gain is coverage and reliability.
+Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scene 1) and is the only one to reach the building's inner room (through its north gap; it did not cross the building from south to north), while nearest-frontier only reached the south edge. In scene 1 the map scores are equal (F1 88.8 against 89.1\%): in a building every method eventually sees the same walls; the gain is coverage and reliability.
 
 \subsection{Public Benchmark for Localisation: TUM RGB-D Pioneer Sequences}
 \noindent
@@ -569,8 +569,8 @@ Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scen
 \begin{itemize}[noitemsep, topsep=2pt]
     \item \textbf{Localisation in our scenes (same data):} 12.0 cm average against 153.6 cm for odometry alone and 149.6 cm for the best BreezySLAM setting: an order of magnitude better than both.
     \item \textbf{Localisation on the public TUM benchmark (same data):} 25.9 cm average with the scene-2 settings, ahead of RTABMap (28.7), OpenVSLAM (39.2) and ORB-SLAM3 (172.0) on average, but only slightly better than wheel odometry alone (28.7); 40.5 cm with the scene-1 settings.
-    \item \textbf{Across environments:} 21.8 cm average error, 80.4\% map precision, 78.0\% map F1, 90.0\% floor covered, no collisions, through the damaged building in scene 2, with one code base.
-    \item \textbf{Exploration against nearest-frontier (same scenes, same time):} 90.0 against 78.7\% of the floor, 3 against 12.5 stuck events per run, and only ours passed through the building.
+    \item \textbf{Across environments:} 21.8 cm average error, 80.4\% map precision, 78.0\% map F1, 90.0\% floor covered, no collisions, the damaged building's inner room reached in scene 2, with one code base.
+    \item \textbf{Exploration against nearest-frontier (same scenes, same time):} 90.0 against 78.7\% of the floor, 3 against 12.5 stuck events per run, and only ours reached the building's inner room (nearest-frontier only reached the south edge).
     \item \textbf{Scene understanding on the public UCF-Crime test set:} 90.43\% AUC for crime or not, 62.62\% for the kind of emergency and 43.10\% for the crime type, next to 41.43\% and 47.14\% for two recent CLIP-based methods, without using CLIP.
 \end{itemize}
 
@@ -585,13 +585,13 @@ Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scen
 \begin{figure}[H]
     \centering
     \figorbox{fig_scene1.png}{0.8\textwidth}{Scene 1 layout and map: figures/fig\_scene1.png}
-    \caption{Scene 1 (building), 30-minute run on the current code: (a) layout from the scene model, (b) map built by the robot with the true path (blue) and estimated path (orange)}
+    \caption{Scene 1 (building), 30-minute run: (a) layout from the scene model, (b) map built by the robot with the true path (blue) and estimated path (orange)}
 \end{figure}
 
 \begin{figure}[H]
     \centering
     \figorbox{fig_scene2.png}{0.8\textwidth}{Scene 2 layout and map: figures/fig\_scene2.png}
-    \caption{Scene 2 (rescue field), 40-minute run on the operator route: (a) layout, (b) map and paths; the path enters the damaged building from the south, visits its east room and leaves by the north doorway}
+    \caption{Scene 2 (rescue field), 40-minute run on the operator route: (a) layout, (b) map and paths; the robot reached the building's inner room through its north gap; it did not cross the building from south to north}
 \end{figure}
 \begin{figure}[H]
     \centering
@@ -609,7 +609,7 @@ Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scen
 \end{figure}
 
 \noindent
-\textbf{Evaluation \& Usability Summary:} the control loop runs in real time on a PC CPU (median 29 ms per step for all agents). In scene 2 the position error stays near 11 cm for 17 minutes and then grows to 29 cm RMSE over 40 minutes. Replays of the recording show the cause is distance, not heading: removing the gyro's bias drift exactly (heading error 2.0 to 0.8 degrees) did not lower the position error, while on long open stretches only 26\% of scans find enough structure to match, so position rests on leg odometry. Map recall is limited because a 2D camera slice sees only the faces of rubble that point towards the robot. Scene understanding answers for a 10 to 14 s video in 9 to 14 s on the GPU, after 11 to 16 s to load the network, and shows its three most likely crimes so that a close call is visible to the operator.
+\textbf{Evaluation \& Usability Summary:} the control loop runs in real time on a PC CPU (median 33.8 ms per step in scene 1 and 22.5 ms in scene 2, all agents). In scene 2 the position error stays near 11 cm for 17 minutes and then grows to 29 cm RMSE over 40 minutes. Replays of the recording show the cause is distance, not heading: removing the gyro's bias drift exactly (heading error 2.0 to 0.8 degrees) did not lower the position error, while on long open stretches only 26\% of scans find enough structure to match, so position rests on leg odometry. Map recall is limited because a 2D camera slice sees only the faces of rubble that point towards the robot. Scene understanding answers for a 10 to 14 s video in 9 to 14 s on the GPU, after 11 to 16 s to load the network, and shows its three most likely crimes so that a close call is visible to the operator.
 
 \subsection{Work Still to Come}
 \begin{itemize}[noitemsep, topsep=2pt]
@@ -630,7 +630,7 @@ Ours covers 9 to 13 points more floor, gets stuck far less (1 against 18 in scen
 % --- 7. CONCLUSION, LIMITATIONS & FUTURE SCOPE ---
 \section{Conclusion, Limitations \& Future Scope}
 \begin{itemize}[noitemsep, topsep=2pt]
-    \item \textbf{Conclusion:} one Kinect, a gyro and leg odometry are enough for a quadruped to explore two very different simulated environments with 15 to 29 cm position error over 30 to 40 minute runs and no collisions, with the same code, and to pass through a damaged building; on identical data it is about ten times more accurate than odometry alone, BreezySLAM and Cartographer. The scene-understanding network tells crime from normal video with 90.43\% AUC and names the crime in 43.10\% of test videos, at the level of recent CLIP-based work.
+    \item \textbf{Conclusion:} one Kinect, a gyro and leg odometry are enough for a quadruped to explore two very different simulated environments with 15 to 29 cm position error over 30 to 40 minute runs and no collisions, with the same code, and to reach the inner room of a damaged building through its north gap; on identical data it is about ten times more accurate than odometry alone, BreezySLAM and Cartographer. The scene-understanding network tells crime from normal video with 90.43\% AUC and names the crime in 43.10\% of test videos, at the level of recent CLIP-based work.
     \item \textbf{Current Operational Limitations:} navigation is tested in simulation only; map recall in open rubble fields is about 66\%; heading in the rescue profile relies on the gyro, so uncorrected gyro bias raises the error (Table~\ref{tab:faults}); on long open stretches position rests on leg odometry, so the error grows after about 17 minutes. Scene understanding is tested on recorded surveillance video; it flags about one normal video in five, does not recognise shooting, and its network is large (116.2 M parameters).
     \item \textbf{Future Enhancements:} more viewpoints around obstacles; a wider field of view or visual odometry for long open stretches; the lighter gated convolution; more training video for the rare crimes.
 \end{itemize}

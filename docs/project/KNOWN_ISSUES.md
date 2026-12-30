@@ -16,6 +16,8 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 | K8 | Old docs refer to `docs/FIXES.md`, `docs/OBJECTIVES.md`, `docs/RESULTS.pdf` | Files moved to `docs/project/` and `docs/results/` | `OBJECTIVES.md`, older memory notes |
 | K9 | Phase II slides "Data Storage" box says "video clips tagged with crime type"; logging and cloud sync drawn like built parts | Not implemented | `G040_ppt_ordered.tex`, architecture figures |
 
+**Correction 2026-12-30:** K1-K6 and K9 are corrected in `README.md`, `docs/report_phase2/Phase2_Report.tex`, `G040_ppt_ordered.tex` and `Phase2_Presentation.tex` (both decks and the report build with tectonic). Still wrong: the architecture figures (`fig_system_architecture`, `fig_architecture_pipeline`, `fig_system_architecture_detailed`, .drawio and .png) say "12 joints"; `Phase2_Report.pdf` in the repo is not rebuilt and still has the old claims; figure images were not checked for old rates.
+
 ## 2. Simulation shortcuts and sim-to-real gaps
 
 - **Heading is set directly**, not turned by the legs: `core/robot.py:129-143` (`setObjectOrientation`, 0.06 rad/step),

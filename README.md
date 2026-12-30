@@ -72,7 +72,7 @@ The repository also contains a **measurement framework**: every number below is 
 |---|---|---|
 | Seven navigation agents on a message bus | **Implemented**, tested in simulation | `agents/`, `main_agentic.py` |
 | SLAM, occupancy mapping, frontier exploration, A* planning, trot-gait locomotion | **Implemented**, tested in simulation | `core/`, [final runs](#11-results-and-benchmarks) |
-| Return to the start point after exploration | **Implemented** | `agents/frontier_agent.py`, `main_agentic.py` |
+| Return to the start point after exploration | **Implemented**, unit-tested only: added after the November final runs, not yet shown in a recorded live run | `agents/frontier_agent.py`, `main_agentic.py`, `test_returns_to_start_point_after_exploration` |
 | Measurement framework (scoring, replay, ablation, baselines, noise injection, TUM, Cartographer) | **Implemented** | `evaluation/`, `tests/` (91 tests) |
 | Scene understanding from colour video (crime or not, kind of emergency, crime type) | **Separate repository**, evaluated on recorded surveillance video; **not integrated into this simulator pipeline** | [VideoMamba-HorNet-Crime-Recognition](https://github.com/vijaykrishnaaa/VideoMamba-HorNet-Crime-Recognition); numbers in the [Phase II report](docs/report_phase2/Phase2_Report.pdf) |
 | Tamper-evident logging (hash of map log, region-of-interest clips) and cloud sync | **Not implemented** | no code in this repository |
@@ -85,7 +85,7 @@ The repository also contains a **measurement framework**: every number below is 
 
 - **No lidar, no GPU, no ROS.** One Kinect-style depth camera, a gyro and leg odometry; pure Python (NumPy, Numba, OpenCV) on a CPU.
 - **Scan-to-submap SLAM** with point-to-line ICP against a keyframe submap, a gate that rejects matches disagreeing with odometry, a degeneracy filter, stand-still gyro calibration and robust pose-graph loop closure.
-- **Exploration that follows an operator's route** (including required waypoints such as a passage through a building) and otherwise picks frontier viewpoints by information gain and distance; returns to the start when done.
+- **Exploration that follows an operator's route** (optional; scene 2 runs without it since D38) and otherwise picks frontier viewpoints by information gain and distance; returns to the start when done (unit-tested; not yet shown in a recorded live run).
 - **Failure recovery**: stall watchdog with turn-away recovery, floor-edge (drop) detection, retirement of goals and doorways that failed, optimistic planning through unseen floor, narrow-gap mode.
 - **Honest evaluation by design**: ground truth only for scoring, an automatic audit that checks no ground truth leaks into the estimator, offline replay that reproduces live runs exactly, seeded sensor-noise injection.
 - **Benchmarks on identical data**: odometry only, BreezySLAM and Cartographer replayed on the same recordings, a nearest-frontier exploration baseline, and the public TUM RGB-D Pioneer sequences.
@@ -96,7 +96,7 @@ The repository also contains a **measurement framework**: every number below is 
 
 ### 4.1 Agents on a message bus
 
-The agents run in **one Python process and one thread**. A single 20 Hz scheduler calls each agent when it is due. They never call each other: each publishes its result on a topic and reads the **latest** message on the topics it needs, so a slow agent never blocks a fast one and any agent can be replaced alone.
+The agents run in **one Python process and one thread**. A single loop steps every 0.05 s (20 Hz) and calls each agent by step count, so the rates that run are 20/20/20/2/4/20/2 Hz (the declared constructor rates 10/10/10/1/5/20/2 Hz are not enforced; `docs/project/ARCHITECTURE.md` section 2). They never call each other: each publishes its result on a topic and reads the **latest** message on the topics it needs, so a slow agent never blocks a fast one and any agent can be replaced alone.
 
 ```mermaid
 flowchart LR
@@ -105,11 +105,11 @@ flowchart LR
         JNT["6 leg joints"]
     end
 
-    PER["Perception<br/>10 Hz"]
-    SLAM["SLAM<br/>10 Hz"]
-    MAP["Mapping<br/>10 Hz"]
-    FRO["Frontier<br/>1 Hz"]
-    PLAN["Planning<br/>5 Hz"]
+    PER["Perception<br/>20 Hz"]
+    SLAM["SLAM<br/>20 Hz"]
+    MAP["Mapping<br/>20 Hz"]
+    FRO["Frontier<br/>2 Hz"]
+    PLAN["Planning<br/>4 Hz"]
     LOCO["Locomotion<br/>20 Hz"]
     SUP["Supervisor<br/>2 Hz"]
 
@@ -128,11 +128,11 @@ flowchart LR
 
 | Agent | Rate | Reads | Publishes | Job |
 |---|---|---|---|---|
-| **Perception** | 10 Hz | Kinect depth + colour | `sensor/rgbd`, `sensor/scan` | Depth frame to a 2D obstacle scan |
-| **SLAM** | 10 Hz | `sensor/scan`, `control/actuation` | `pose/slam`, `pose/state` | Robot position and heading, loop closure |
-| **Mapping** | 10 Hz | `sensor/scan`, pose | `map/grid`, `mission/event` | Occupancy grid, rooms, doorways |
-| **Frontier** | 1 Hz | `map/grid`, pose | `frontier/target` | Next goal: route point or frontier viewpoint; end of mission |
-| **Planning** | 5 Hz | `map/grid`, `frontier/target` | `plan/path` | Shortest safe A* path |
+| **Perception** | 20 Hz | Kinect depth + colour | `sensor/rgbd`, `sensor/scan` | Depth frame to a 2D obstacle scan |
+| **SLAM** | 20 Hz | `sensor/scan`, `control/actuation` | `pose/slam`, `pose/state` | Robot position and heading, loop closure |
+| **Mapping** | 20 Hz | `sensor/scan`, pose | `map/grid`, `mission/event` | Occupancy grid, rooms, doorways |
+| **Frontier** | 2 Hz | `map/grid`, pose | `frontier/target` | Next goal: route point or frontier viewpoint; end of mission |
+| **Planning** | 4 Hz | `map/grid`, `frontier/target` | `plan/path` | Shortest safe A* path |
 | **Locomotion** | 20 Hz | `plan/path`, `pose/state`, `sensor/scan` | `control/actuation` | Walks the path, stall and edge handling; reports leg odometry and gyro |
 | **Supervisor** | 2 Hz | `mission/event`, `pose/state`, `map/grid` | mission state | Knowledge graph of rooms, doorways and objects; event timeline; mission report |
 
@@ -380,7 +380,7 @@ A **trot gait** (diagonal legs move together) over **6 joints**: a front and a b
 Keeps the mission state, an event timeline and a **knowledge graph**: *Room* and *Doorway* nodes, object entities with class, position and confidence, and links such as `CONNECTS_VIA`, `LEADS_TO` and `LOCATED_IN`. It is saved with every run.
 
 ### Failure behaviour
-Agents are decoupled through the bus, so an agent that is late is simply read at its last message. The Frontier agent catches its own errors and keeps running; for the other agents the scheduler does not catch exceptions, they propagate. The final runs recorded zero agent errors.
+Agents are decoupled through the bus, so an agent that is late is simply read at its last message. Perception, SLAM, Mapping, Frontier, Planning and Locomotion each catch their own errors (`handle_error`: count and traceback) and keep running. Only the Supervisor has no such wrapper; an exception there ends the run. The final runs recorded zero agent errors.
 
 ---
 
@@ -526,7 +526,7 @@ In scene 2 the position error stays near 11 cm for the first 17 minutes and then
 - **Not a hard real-time loop.** The median control step (34 and 23 ms) fits the 50 ms tick of 20 Hz, but the 95th percentile (140 and 160 ms) does not, and a simulated 30-minute run took about 52 minutes of wall-clock time including the simulator.
 - **Benchmark scope.** BreezySLAM and Cartographer are designed for 360-degree laser scanners, so the gap to them partly reflects that mismatch. The TUM comparison is system-level, and our gain over wheel odometry there is small.
 - **Scene 1 best result is not reproducible.** Run 34 (11.7 cm) depends on a start heading that differs by 2 degrees from today's start; the final runs (14.8 cm) are the current-code figures.
-- **Fault isolation is partial.** Only the Frontier agent catches its own errors and keeps running; an exception in another agent is not caught by the scheduler.
+- **Fault isolation is partial.** Six of the seven agents catch their own errors and keep running; an exception in the Supervisor ends the run.
 
 ---
 
@@ -540,7 +540,7 @@ Not implemented yet.
 - **Integration of scene understanding** (crime or not, emergency type, crime type) with the robot's camera stream.
 - **Evidence handling:** tamper-evident logging (hash of the map log, region-of-interest clips) and cloud sync.
 - **Remaining pipeline stages:** event trigger, decision, and battery-aware return.
-- **Per-agent error containment** so a fault in any agent is caught and the agent keeps running, as the Frontier agent already does.
+- **Error containment in the Supervisor** too, as the other six agents already do (T14).
 
 ---
 

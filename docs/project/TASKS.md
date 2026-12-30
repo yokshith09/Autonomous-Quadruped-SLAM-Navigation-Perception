@@ -11,21 +11,21 @@ starting long runs.
 
 | # | Task | Notes |
 |---|---|---|
-| T1 | **[owner]** Fix the "through the building" claims in the slides and the Phase II report | Lines listed in `KNOWN_ISSUES.md` K1. Suggested wording: "reached the building's inner room through its north gap" (ours) vs "only reached the south edge" (nearest-frontier). Alternative: re-run scene 2 (T10) |
-| T2 | Correct agent rates in README, slides and report (declared vs actual) | `KNOWN_ISSUES.md` K2. Either document actual rates (20/20/20/2/4/20/2 Hz) or change the scheduler (T13) |
-| T3 | Correct the failure-handling statements in README sections 9, 13, 14 | K3: every agent except Supervisor catches its own errors |
-| T4 | "12 joints" -> "6 joints" in slides and report | K4 (offered, not yet accepted) |
-| T5 | Say that return to start was added after the final runs (or re-run, T11) | K5 |
-| T6 | Report NFR-01: per-scene medians instead of "29 ms" | K6 |
-| T7 | Slides: remove or mark as planned "video clips tagged with crime type", logging and cloud sync | K9 |
-| T8 | **[owner]** Push the two README commits on `improve/exploration` (`62185d3`, `5edc3f9`) | Not pushed yet |
-| T9 | **[owner]** Commit `scene/SearchRescueScene (1).ttt` (scene 2 cannot be run from a clean clone); decide what to do with the untracked `runs/*/rescaled.npz`, `trunc.npz`, the modified `runs/20261113_213216/truth_eval.json`, the stale root `ARCHITECTURE.md` / `archify/` / `architecture_info.json` | Check file size before committing the scene |
+| T1 | **[owner]** Fix the "through the building" claims in the slides and the Phase II report | Lines listed in `KNOWN_ISSUES.md` K1. Suggested wording: "reached the building's inner room through its north gap" (ours) vs "only reached the south edge" (nearest-frontier). Alternative: re-run scene 2 (T10). **Done 2026-12-30 in the report and both slide decks: "reached the inner room through the north gap; did not cross"; TC-02 now Partial (D39)** |
+| T2 | Correct agent rates in README, slides and report (declared vs actual) | `KNOWN_ISSUES.md` K2. Either document actual rates (20/20/20/2/4/20/2 Hz) or change the scheduler (T13). **Done 2026-12-30 (README, report, slides show 20/20/20/2/4/20/2 Hz)** |
+| T3 | Correct the failure-handling statements in README sections 9, 13, 14 | K3: every agent except Supervisor catches its own errors. **Done 2026-12-30 (README 9, 13, 14)** |
+| T4 | "12 joints" -> "6 joints" in slides and report | K4 (offered, not yet accepted). **Done 2026-12-30 in the .tex files; the figure `fig_system_architecture` (.drawio and .png, also `fig_architecture_pipeline`, `fig_system_architecture_detailed`) still says 12 joints: needs a drawio edit and export** |
+| T5 | Say that return to start was added after the final runs (or re-run, T11) | K5. **Done 2026-12-30 (README 2, 3; report FR-01, captions; slides)** |
+| T6 | Report NFR-01: per-scene medians instead of "29 ms" | K6. **Done 2026-12-30 (report NFR-01 and summary: 33.8 / 22.5 ms)** |
+| T7 | Slides: remove or mark as planned "video clips tagged with crime type", logging and cloud sync | K9. **Done 2026-12-30 (logging, cloud sync, clips marked "(planned)")** |
+| T8 | Push the two README commits on `improve/exploration` (`62185d3`, `5edc3f9`) | Done (found pushed 2026-12-29) |
+| T9 | **[owner]** Commit `scene/SearchRescueScene (1).ttt` (scene 2 cannot be run from a clean clone); decide what to do with the untracked `runs/*/rescaled.npz`, `trunc.npz`, the modified `runs/20261113_213216/truth_eval.json`, the stale root `ARCHITECTURE.md` / `archify/` / `architecture_info.json` | Done 2026-12-30: the scene was already committed (`3462a74`, 1.5 MB); the root `ARCHITECTURE.md` / `archify/` / `architecture_info.json` are committed with a "superseded" note (`6a0f15e`); `*.npz` ignored (T30); `truth_eval.json` restored (T29) |
 
 ## Open: experiments and engineering
 
 | # | Task | State | Notes |
 |---|---|---|---|
-| T10 | **[sim][owner]** Scene 2: redo testing; real passage through the building | Open; scene 2 declared not completed (D30) | Route v3 + required waypoints exist. Consider testing waypoint reach on a tighter radius or against map evidence, since the 0.6 m reach test on the estimated pose declared waypoints reached that the true path missed |
+| T10 | **[sim][owner]** Scene 2: redo testing; real passage through the building | Dropped by the owner 2026-12-30 (D39) | Route v3 + required waypoints exist. Consider testing waypoint reach on a tighter radius or against map evidence, since the 0.6 m reach test on the estimated pose declared waypoints reached that the true path missed |
 | T11 | **[sim]** Live run that exercises return to start | Open | Feature `c117bd5` only unit-tested |
 | T12 | Pin final-run code: re-run or document the uncommitted diff behind `20261115_001709` / `20261115_022940` | Open | Both manifests say `uncommitted_changes: true` |
 | T13 | Enforce or remove declared agent rates (`BaseAgent.period` is unused) | Open | Changing the schedule changes behaviour; needs replay + live check |
@@ -43,9 +43,9 @@ starting long runs.
 
 | T25 | Scene 2: explore the whole scene without relying on the operator route (route optional, D31) | Done 2026-12-30 (no crossing) | Route off (D38). Run 20261230_012455: floor 95.1 %, 13 of 15 rooms, but did not pass through the building (T10) |
 | T26 | Re-verify measurement tools (telemetry, `truth_eval`, audit, ATE/F1) | Open | D32 |
-| T27 | Redo benchmarks after T26 and new final runs | Done 2026-12-30 | `docs/results/FINAL_RESULTS_2026-12-30.md`; README TUM table still shows the older 25.9 / 40.5 cm (now 26.15 / 40.8) |
+| T27 | Redo benchmarks after T26 and new final runs | Done 2026-12-30 | `docs/results/FINAL_RESULTS_2026-12-30.md`; TUM rerun after F86 (`5376648`): 23.0 cm average (scene 2 settings) / 24.3 cm (scene 1 settings), in README 11.4 and `paper_comparisons_2026-12-30.md`. The 26.15 / 40.8 cm noted earlier had no saved source and are withdrawn |
 | T28 | **[owner]** Decide on remote control: run program on another machine, and/or add an operator goal/teleop channel | Open question | Not implemented today (`DECISIONS.md` B2) |
-| T29 | Restore `runs/20261113_213216/truth_eval.json` | Open | Working copy was overwritten with a scene 2 re-score of this scene 1 run (scene truth `scene_truth_searchrescuescene.json`, 0 objects); left uncommitted on 2026-12-11. `git checkout -- runs/20261113_213216/truth_eval.json` restores it |
+| T29 | Restore `runs/20261113_213216/truth_eval.json` | Done 2026-12-30 | Restored in the main checkout with `git checkout --` (scene 1 truth again); the scene 2 re-score was kept outside the repo |
 | T30 | Keep large replay files out of git | Done 2026-12-11 | `runs/*/rescaled.npz`, `runs/*/trunc.npz` (87-264 MB, over GitHub's 100 MB limit) added to `.gitignore` |
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.

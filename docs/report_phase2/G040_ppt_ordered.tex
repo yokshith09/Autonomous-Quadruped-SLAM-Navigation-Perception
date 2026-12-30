@@ -151,7 +151,7 @@
 \node[archbox] (map)  at (8.15,1.45)  {\textbf{Mapping}\\[3pt]occupancy grid\\5 cm cells};
 \node[archbox] (fro)  at (10.5,1.45)  {\textbf{Exploration}\\[3pt]route waypoint\\or frontier goal};
 \node[archbox] (plan) at (12.85,1.45) {\textbf{Planning}\\[3pt]A* path};
-\node[archbox] (loco) at (15.2,1.45)  {\textbf{Locomotion}\\[3pt]trot gait\\12 joints};
+\node[archbox] (loco) at (15.2,1.45)  {\textbf{Locomotion}\\[3pt]trot gait\\6 joints};
 
 \draw[archarr] (kin.east) -- (per.west);
 \draw[archarr] (per.east) -- (slam.west);
@@ -166,8 +166,8 @@
 % bottom row: scene understanding and evidence
 \node[archbottom] (vid)   at (3.45,-1.95) {\textbf{Video model}\\[4pt]VideoMamba-Small\\+ HorNet gated conv.};
 \node[archbottom] (cls)   at (7.3,-1.95)  {\textbf{Classifier}\\[4pt]crime or not, kind of\\emergency, crime type (13)};
-\node[archbottom] (log)   at (11.15,-1.95) {\textbf{Logging}\\[4pt]map log, hash\\important clips};
-\node[archbottom] (cloud) at (15.0,-1.95) {\textbf{Cloud sync}\\[4pt]upload for\\responders};
+\node[archbottom] (log)   at (11.15,-1.95) {\textbf{Logging}\\[4pt](planned) map log,\\hash, clips};
+\node[archbottom] (cloud) at (15.0,-1.95) {\textbf{Cloud sync}\\[4pt](planned) upload\\for responders};
 
 \draw[archarr] (vid.east) -- node[above=9pt, archlab] {clip-scores} (cls.west);
 \draw[archarr] (cls.east) -- node[above=5pt, archlab] {crime, time} (log.west);
@@ -209,8 +209,8 @@
     \begin{block}{Data Management \& External Interfaces}
         \small
         \begin{itemize}
-            \item \textbf{Data Storage:} each mission saves the map, the robot's path, an event timeline, a knowledge graph of rooms and doorways, and video clips tagged with the crime type and time; the sensor data is recorded so a mission can be replayed and checked later.
-            \item \textbf{External Interfaces:} Kinect depth and colour camera, gyro, leg odometry and the 12 leg joints.
+            \item \textbf{Data Storage:} each mission saves the map, the robot's path, an event timeline, a knowledge graph of rooms and doorways, and (planned) video clips tagged with crime type; the sensor data is recorded so a mission can be replayed and checked later.
+            \item \textbf{External Interfaces:} Kinect depth and colour camera, gyro, leg odometry and the 6 leg joints.
         \end{itemize}
     \end{block}
 
@@ -235,10 +235,10 @@
             \textbf{Application Module} & \textbf{Implemented Features \& Integration Scope} & \textbf{Status} \\
             \midrule
             Operator interface & Start the mission, mark an optional search route, watch the live map; read the mission report and report the crime.& 100\% (Functional) \\
-            SLAM \& exploration & Seven agents on one shared message bus. The robot explores and returns to its start point. & 100\% (Integrated) \\
+            SLAM \& exploration & Seven agents on one shared message bus. The robot explores and returns to start (added after final runs). & 100\% (Integrated) \\
             Scene understanding & Trained network: crime or not, kind of emergency, crime type, and the moment it is most visible & 100\% (Functional) \\
             Data storage & Each mission saves the map, path, event timeline and sensor recording; a mission can be replayed and checked later & 100\% (Integrated) \\
-            Sensors \& motors & Kinect depth and colour camera, gyro, leg odometry, 12 leg joints, collision check & 100\% (Functional, sim) \\
+            Sensors \& motors & Kinect depth and colour camera, gyro, leg odometry, 6 leg joints, collision check & 100\% (Functional, sim) \\
             \bottomrule
         \end{tabular}
     \end{table}
@@ -332,11 +332,11 @@
 ]
 
 % ---------- six navigation agents: name, picture, then text below the picture ----------
-\node[agent] (per)  at (0,2.6)    {\textbf{Perception}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_scan.png}\\[2pt]{\scriptsize 10 Hz\\depth frame to 2D scan}};
-\node[agent] (slam) at (3.3,2.6)  {\textbf{SLAM}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map2.png}\\[2pt]{\scriptsize 10 Hz\\ICP pose, loop closure}};
-\node[agent] (map)  at (6.6,2.6)  {\textbf{Mapping}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_grid.png}\\[2pt]{\scriptsize 10 Hz\\occupancy grid, rooms}};
-\node[agent] (fro)  at (9.9,2.6)  {\textbf{Frontier}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map.png}\\[2pt]{\scriptsize 1 Hz\\route or frontier goal}};
-\node[agent] (plan) at (13.2,2.6) {\textbf{Planning}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_path.png}\\[2pt]{\scriptsize 5 Hz\\A* path}};
+\node[agent] (per)  at (0,2.6)    {\textbf{Perception}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_scan.png}\\[2pt]{\scriptsize 20 Hz\\depth frame to 2D scan}};
+\node[agent] (slam) at (3.3,2.6)  {\textbf{SLAM}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map2.png}\\[2pt]{\scriptsize 20 Hz\\ICP pose, loop closure}};
+\node[agent] (map)  at (6.6,2.6)  {\textbf{Mapping}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_grid.png}\\[2pt]{\scriptsize 20 Hz\\occupancy grid, rooms}};
+\node[agent] (fro)  at (9.9,2.6)  {\textbf{Frontier}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map.png}\\[2pt]{\scriptsize 2 Hz\\route or frontier goal}};
+\node[agent] (plan) at (13.2,2.6) {\textbf{Planning}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_path.png}\\[2pt]{\scriptsize 4 Hz\\A* path}};
 \node[agent] (loco) at (16.5,2.6) {\textbf{Locomotion}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_robot.png}\\[2pt]{\scriptsize 20 Hz\\trot gait, watchdog}};
 
 % ---------- message bus ----------
@@ -352,7 +352,7 @@
 \node[agent, text width=4.4cm, minimum height=3.0cm] (sup) at (8.25,-3.4)
     {\textbf{Supervisor agent}\\[4pt]{\scriptsize 2 Hz\\[2pt]mission state, knowledge graph of rooms, event timeline}};
 \node[agent, minimum height=3.0cm] (leg) at (16.5,-3.4)
-    {\textbf{12 leg joints}\\[3pt]\includegraphics[width=2.6cm,height=1.6cm,keepaspectratio]{robot_sim.png}\\[2pt]{\scriptsize joint angles from the gait}};
+    {\textbf{6 leg joints}\\[3pt]\includegraphics[width=2.6cm,height=1.6cm,keepaspectratio]{robot_sim.png}\\[2pt]{\scriptsize joint angles from the gait}};
 
 \draw[oneway] (kin.north) -- (kin.north |- bus.south);
 \draw[biarr]  (sup.north) -- (sup.north |- bus.south);
@@ -371,7 +371,7 @@
         \item \textbf{Mapping:} uses the scan and position to build a 5 cm floor map with rooms and doors, marking a wall only after repeated readings.
         \item \textbf{Frontier:} uses the map to pick the next route point or unexplored area, skips places it cannot reach, and returns the robot to the start at the end.
         \item \textbf{Planning:} uses the map and goal to find the shortest path, passing only through cells a safe distance from walls.
-        \item \textbf{Locomotion:} follows the path with a trot gait to drive the 12 leg joints, turning away if stuck and stopping before floor edges.
+        \item \textbf{Locomotion:} follows the path with a trot gait to drive the 6 leg joints, turning away if stuck and stopping before floor edges.
         \item \textbf{Supervisor:} uses position, map and events to track the mission and write the report.
     \end{itemize}
 
@@ -403,7 +403,7 @@
         \end{block}
         \begin{block}{Exploration vs nearest-frontier (same scenes)}
             \scriptsize
-            Floor covered 90.0 vs 78.7\%; stuck 3 vs 12.5 per run; only ours passed through the building.
+            Floor covered 90.0 vs 78.7\%; stuck 3 vs 12.5 per run; only ours reached the inner room (other: south edge).
         \end{block}
 
         \column{0.46\textwidth}
@@ -440,7 +440,7 @@
             \textbf{Test Case / Feature} & \textbf{Test Input / Action} & \textbf{Verified Outcome} & \textbf{Status} \\
             \midrule
             TC-01: Exploration, building & Unknown 10 $\times$ 10 m building, 30 min & 94.2\% of floor, 0 collisions, ATE 14.8 cm & Pass \\
-            TC-02: Route through a building & Rescue field, 70-waypoint route, 40 min & Through the building, 0 collisions, 5 stalls recovered & Pass \\
+            TC-02: Rescue field route & Rescue field, 70-waypoint route, 40 min & Inner room via north gap, not crossed; 0 collisions & Partial \\
             TC-03: SLAM replay & Stored recordings replayed & Reproduces live error exactly & Pass \\
             TC-04: Boundary cases & Blocked waypoint, stall, floor edge & Skipped, recovered, stopped 0.44 m before edge & Pass \\
             TC-05: Crime or not & 290 UCF-Crime test videos & AUC 90.43\% & Measured \\
@@ -476,7 +476,7 @@
 
     \vspace{0.15cm}
     \begin{block}{Demonstration Scenario}
-        \small The robot starts in the unknown rescue field, follows the operator's route through the damaged building, maps the field and returns to its start point.
+        \small The robot starts in the unknown rescue field, follows the operator's route to the damaged building, maps the field and returns to its start point (added after final runs).
     \end{block}
 \end{frame}
 

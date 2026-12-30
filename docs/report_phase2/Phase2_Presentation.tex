@@ -165,7 +165,7 @@
 \node[archbox] (map)  at (8.15,1.45)  {\textbf{Mapping}\\[3pt]occupancy grid\\5 cm cells};
 \node[archbox] (fro)  at (10.5,1.45)  {\textbf{Exploration}\\[3pt]route waypoint\\or frontier goal};
 \node[archbox] (plan) at (12.85,1.45) {\textbf{Planning}\\[3pt]A* path};
-\node[archbox] (loco) at (15.2,1.45)  {\textbf{Locomotion}\\[3pt]trot gait\\12 joints};
+\node[archbox] (loco) at (15.2,1.45)  {\textbf{Locomotion}\\[3pt]trot gait\\6 joints};
 
 \draw[archarr] (kin.east) -- (per.west);
 \draw[archarr] (per.east) -- (slam.west);
@@ -180,8 +180,8 @@
 % bottom row: scene understanding and evidence
 \node[archbottom] (vid)   at (3.45,-1.95) {\textbf{Video model}\\[4pt]VideoMamba-Small\\+ HorNet gated conv.};
 \node[archbottom] (cls)   at (7.3,-1.95)  {\textbf{Classifier}\\[4pt]crime or not, kind of\\emergency, crime type (13)};
-\node[archbottom] (log)   at (11.15,-1.95) {\textbf{Logging}\\[4pt]map log, hash\\ROI clips};
-\node[archbottom] (cloud) at (15.0,-1.95) {\textbf{Cloud sync}\\[4pt]upload for\\responders};
+\node[archbottom] (log)   at (11.15,-1.95) {\textbf{Logging}\\[4pt](planned) map log,\\hash, ROI clips};
+\node[archbottom] (cloud) at (15.0,-1.95) {\textbf{Cloud sync}\\[4pt](planned) upload\\for responders};
 
 \draw[archarr] (vid.east) -- node[above=5pt, archlab] {clip scores} (cls.west);
 \draw[archarr] (cls.east) -- node[above=5pt, archlab] {crime, time} (log.west);
@@ -232,8 +232,8 @@
 % bottom row: scene understanding and evidence
 \node[archbottom] (vid)   at (3.45,-2.05) {\textbf{Video model}\\[2pt]\archpic{icon_frames.png}\\[1pt]VideoMamba + HorNet};
 \node[archbottom] (cls)   at (7.3,-2.05)  {\textbf{Classifier}\\[2pt]\archpic{icon_nn.png}\\[1pt]crime or not, kind, type};
-\node[archbottom] (log)   at (11.15,-2.05) {\textbf{Logging}\\[4pt]map log, hash\\ROI clips};
-\node[archbottom] (cloud) at (15.0,-2.05) {\textbf{Cloud sync}\\[4pt]upload for\\responders};
+\node[archbottom] (log)   at (11.15,-2.05) {\textbf{Logging}\\[4pt](planned) map log,\\hash, ROI clips};
+\node[archbottom] (cloud) at (15.0,-2.05) {\textbf{Cloud sync}\\[4pt](planned) upload\\for responders};
 
 \draw[archarr] (vid.east) -- node[above=5pt, archlab] {clip scores} (cls.west);
 \draw[archarr] (cls.east) -- node[above=5pt, archlab] {crime, time} (log.west);
@@ -263,11 +263,11 @@
 ]
 
 % ---------- six navigation agents: name, picture, then text below the picture ----------
-\node[agent] (per)  at (0,2.6)    {\textbf{Perception}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_scan.png}\\[2pt]{\scriptsize 10 Hz\\depth frame to 2D scan}};
-\node[agent] (slam) at (3.3,2.6)  {\textbf{SLAM}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map2.png}\\[2pt]{\scriptsize 10 Hz\\ICP pose, loop closure}};
-\node[agent] (map)  at (6.6,2.6)  {\textbf{Mapping}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_grid.png}\\[2pt]{\scriptsize 10 Hz\\occupancy grid, rooms}};
-\node[agent] (fro)  at (9.9,2.6)  {\textbf{Frontier}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map.png}\\[2pt]{\scriptsize 1 Hz\\route or frontier goal}};
-\node[agent] (plan) at (13.2,2.6) {\textbf{Planning}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_path.png}\\[2pt]{\scriptsize 5 Hz\\A* path}};
+\node[agent] (per)  at (0,2.6)    {\textbf{Perception}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_scan.png}\\[2pt]{\scriptsize 20 Hz\\depth frame to 2D scan}};
+\node[agent] (slam) at (3.3,2.6)  {\textbf{SLAM}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map2.png}\\[2pt]{\scriptsize 20 Hz\\ICP pose, loop closure}};
+\node[agent] (map)  at (6.6,2.6)  {\textbf{Mapping}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_grid.png}\\[2pt]{\scriptsize 20 Hz\\occupancy grid, rooms}};
+\node[agent] (fro)  at (9.9,2.6)  {\textbf{Frontier}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_map.png}\\[2pt]{\scriptsize 2 Hz\\route or frontier goal}};
+\node[agent] (plan) at (13.2,2.6) {\textbf{Planning}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{icon_path.png}\\[2pt]{\scriptsize 4 Hz\\A* path}};
 \node[agent] (loco) at (16.5,2.6) {\textbf{Locomotion}\\[3pt]\includegraphics[width=2.6cm,height=1.9cm,keepaspectratio]{img_robot.png}\\[2pt]{\scriptsize 20 Hz\\trot gait, watchdog}};
 
 % ---------- message bus ----------
@@ -283,7 +283,7 @@
 \node[agent, text width=4.4cm, minimum height=3.0cm] (sup) at (8.25,-3.4)
     {\textbf{Supervisor agent}\\[4pt]{\scriptsize 2 Hz\\[2pt]mission state, knowledge graph of rooms, event timeline\\[2pt]ends the mission by returning to the start point}};
 \node[agent, minimum height=3.0cm] (leg) at (16.5,-3.4)
-    {\textbf{12 leg joints}\\[3pt]\includegraphics[width=2.6cm,height=1.6cm,keepaspectratio]{robot_sim.png}\\[2pt]{\scriptsize joint angles from the gait}};
+    {\textbf{6 leg joints}\\[3pt]\includegraphics[width=2.6cm,height=1.6cm,keepaspectratio]{robot_sim.png}\\[2pt]{\scriptsize joint angles from the gait}};
 
 \draw[oneway] (kin.north) -- (kin.north |- bus.south);
 \draw[biarr]  (sup.north) -- (sup.north |- bus.south);
@@ -329,7 +329,7 @@
             \scriptsize
             \begin{itemize}
                 \item \textbf{Data Storage:} per-run folder with metrics, trajectory, maps and the full sensor recording (replayable offline).
-                \item \textbf{External Interfaces:} CoppeliaSim ZMQ API: Kinect depth and colour, gyro, 12 joints, contact check.
+                \item \textbf{External Interfaces:} CoppeliaSim ZMQ API: Kinect depth and colour, gyro, 6 joints, contact check.
             \end{itemize}
         \end{block}
 
@@ -403,7 +403,7 @@
         \centering
         \vspace{0.1cm}
         \figorbox{fig_scene2.png}{\linewidth}{Scene 2 map: figures/fig\_scene2.png}
-        {\scriptsize Rescue field: layout (left) and the robot's map with the true (blue) and estimated (orange) path; the robot passes through the damaged building.}
+        {\scriptsize Rescue field: layout (left) and the robot's map with the true (blue) and estimated (orange) path; the robot reached the inner room by its north gap.}
     \end{columns}
 \end{frame}
 
@@ -424,7 +424,7 @@
             \textbf{Test Case / Feature} & \textbf{Test Input / Action} & \textbf{Verified Outcome} & \textbf{Status} \\
             \midrule
             TC-01: Exploration, building & Unknown 10 $\times$ 10 m building, 30 min & 94.2\% of floor, 0 collisions, ATE 14.8 cm & Pass \\
-            TC-02: Route through a building & Rescue field, 70-waypoint route, 40 min & Through the building, 0 collisions, 5 stalls recovered & Pass \\
+            TC-02: Rescue field route & Rescue field, 70-waypoint route, 40 min & Inner room via north gap, not crossed; 0 collisions & Partial \\
             TC-03: SLAM replay & Stored recordings replayed & Reproduces live error exactly & Pass \\
             TC-04: Boundary cases & Blocked waypoint, stall, floor edge & Skipped, recovered, stopped 0.44 m before edge & Pass \\
             TC-05: Crime or not & 290 UCF-Crime test videos & AUC 90.43\% & Measured \\
@@ -462,7 +462,7 @@
         \end{block}
         \begin{block}{Exploration vs nearest-frontier (same scenes)}
             \scriptsize
-            Floor covered 90.0 vs 78.7\%; stuck 3 vs 12.5 per run; only ours passed through the building.
+            Floor covered 90.0 vs 78.7\%; stuck 3 vs 12.5 per run; only ours reached the inner room (other: south edge).
         \end{block}
 
         \column{0.46\textwidth}
@@ -504,7 +504,7 @@
     \vspace{0.15cm}
 
     \begin{block}{Live Demonstration Scenario}
-        \footnotesize The robot starts in the unknown rescue field, follows the operator's route through the damaged building, maps the field and returns to its start point; a recorded video is then classified by the scene-understanding network.
+        \footnotesize The robot starts in the unknown rescue field, follows the operator's route to the damaged building, maps the field and returns to its start point (added after final runs); a recorded video is then classified by the scene-understanding network.
     \end{block}
 \end{frame}
 
