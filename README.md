@@ -455,10 +455,10 @@ A real wheeled Pioneer robot with a Kinect, four recorded sequences, true path f
 | OpenVSLAM (RGB-D), published | images | 4.8 | 18.8 | 122.4 | 10.6 | 39.2 cm |
 | RTABMap (RGB-D), published | images | 3.8 | 35.1 | 4.4 | 71.6 | 28.7 cm |
 | Wheel odometry only | wheel odometry | 16.3 | 19.0 | 58.5 | 21.0 | 28.7 cm |
-| **Ours, scene-2 settings** | depth scan + wheel odometry | 15.2 | 22.9 | 38.3 | 27.3 | **25.9 cm** |
-| Ours, scene-1 settings | depth scan + wheel odometry | 14.8 | 69.5 | 33.8 | 44.1 | 40.5 cm |
+| **Ours, scene-2 settings** | depth scan + wheel odometry | 15.2 | 23.1 | 33.2 | 20.4 | **23.0 cm** |
+| Ours, scene-1 settings | depth scan + wheel odometry | 17.8 | 19.2 | 38.3 | 21.7 | 24.3 cm |
 
-This is a **system-level** comparison: the visual systems use only images, ours also uses wheel odometry, and the gain over the robot's own wheel odometry is small (25.9 vs 28.7 cm; ours is worse on `slam` and `slam3`). Our settings were not tuned for this dataset; both existing profiles are reported. See [`benchmarks_tum_pioneer.md`](docs/results/benchmarks_tum_pioneer.md).
+This is a **system-level** comparison: the visual systems use only images, ours also uses wheel odometry, and the gain over the robot's own wheel odometry is small (23.0 / 24.3 vs 28.7 cm; clearly better only on `slam2`). Ours is scored in 2D, the published values in 3D (mean of 10 runs); RTAB-Map is better on 2 of 4 sequences. Our settings were not tuned for this dataset; both existing profiles are reported. Rerun 30 Dec 2026 on code 5376648 (before the F86 fix: 25.9 / 40.5 cm). See [`benchmarks_tum_pioneer.md`](docs/results/benchmarks_tum_pioneer.md) and [`paper_comparisons_2026-12-30.md`](docs/results/paper_comparisons_2026-12-30.md).
 
 ### 11.5 Ablation: does each part matter?
 
