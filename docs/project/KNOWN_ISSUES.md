@@ -59,7 +59,8 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   goes there. The run also ended at the 2400 s limit with 142 frontiers left, so the existing patrol of never-walked
   floor (`FrontierAgent._finish`) never started, and with `return_home` on it would go home first anyway. Passing
   through needs time (a longer run, patrol before going home) or a reason to go there first; the owner removed the
-  route targets (D38). Owner decision needed.
+  route targets (D38). Owner decision needed. A longer run is unlikely to help: explored share 87.1 / 88.5 / 90.3 /
+  91.1 % at 1500 / 1800 / 2100 / 2400 s while the error grew 8 -> 35 -> 39 cm (`progress.csv`).
 - **Wrong large loop closures** were the main failure mode before F61; the robust pose graph limits but does not
   eliminate them.
 - **Map recall in rubble is bounded**: a 2D slice sees only the near side of blocks; recall > 95 % against raw truth is
