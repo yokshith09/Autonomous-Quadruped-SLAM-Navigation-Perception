@@ -534,3 +534,9 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   Scene 1 mean over 8: 16.9 -> 16.2 cm, within the seed spread. Kept as a bug fix, not as an accuracy gain.
 - The LIMO branch is not affected: `ros2_main.py` turns on `SLAMAgent.zupt`, so zero-odometry updates never reach ICP.
 - No live run with this fix. The final tables (`FINAL_RESULTS_2026-12-30.md`) stay pinned to 3ee8edf.
+
+## 2026-12-30 - why scene 2 touched the concrete blocks (offline, no code change)
+
+- Run 20261230_012455, 6 contact events: SLAM map vs true map around each contact. At 490.5 s the blocks are mapped
+  ~15 cm off (pose error 8.6 cm); at 1892.3 s the pose error is 40 cm and the blocks are mapped ~0.3 m off. Planner
+  clearance is 15 cm (3 cells). Cause: map error, not a planning bug. Recorded in `KNOWN_ISSUES.md` 3.

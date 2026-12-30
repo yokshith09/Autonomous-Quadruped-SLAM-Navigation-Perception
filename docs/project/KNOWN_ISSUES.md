@@ -47,6 +47,12 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
 - **No-odometry update was ungated** (fixed 2026-12-30, F86): an update with zero summed odometry took the free 3-DoF
   ICP with only the 0.80 m step limit and once jumped the pose 14.6 cm (run 223030, 1344 s). Zero odometry now gates
   ICP like any reading. Replay effect within noise; final result runs (3ee8edf) are from before the fix.
+- **Scene 2 contacts come from map error, not from planning** (run 20261230_012455, offline check of `slam_grid.npy`
+  vs `true_grid.npy`): at 490.5 s the concrete blocks sit in the SLAM map about 15 cm south-west of where they are
+  (pose error then 8.6 cm); at 1892.3 s the pose error is 40 cm (-34.5, -21.0 cm) and the blocks are mapped ~0.3 m
+  off. The planner keeps 3 cells (15 cm) of clearance, so a map offset of 15 cm or more lets a leg brush the real
+  block. A wider margin would cut contacts but closes the narrow rubble gaps and the building passage; the real fix
+  is lower drift (`KNOWN_ISSUES` 3, open-floor error growth).
 - **Wrong large loop closures** were the main failure mode before F61; the robust pose graph limits but does not
   eliminate them.
 - **Map recall in rubble is bounded**: a 2D slice sees only the near side of blocks; recall > 95 % against raw truth is
