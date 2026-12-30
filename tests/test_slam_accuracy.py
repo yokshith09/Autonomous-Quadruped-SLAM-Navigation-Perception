@@ -329,6 +329,19 @@ def test_standing_still_does_not_drift_before_second_keyframe():
     assert math.hypot(est.pose.x, est.pose.y) < 0.01, (est.pose.x, est.pose.y)
 
 
+def test_update_without_odometry_does_not_jump_the_pose():
+    """Odometry is summed between SLAM updates, so zero odometry means the body did not move. A scan that matches
+    15 cm away must not move the pose: free ICP with only the 0.80 m step limit did, 14.6 cm at 1344.35 s in run
+    20261229_223030 (4 such updates in 27000)."""
+    front = np.column_stack([np.full(60, 1.0), np.linspace(-0.8, 0.8, 60)])
+    side = np.column_stack([np.linspace(0.3, 1.0, 30), np.full(30, 0.8)])
+    scene = np.vstack([front, side])
+    est = ICPPoseEstimator(0.0, 0.0, 0.0, manhattan_gain=0.0)
+    est.update(scene, timestamp=0.0)
+    est.update(scene - np.array([0.15, 0.0]), timestamp=0.05)
+    assert math.hypot(est.pose.x, est.pose.y) < 0.02, (est.pose.x, est.pose.y)
+
+
 if __name__ == "__main__":
     print("=== RUNNING SLAM ACCURACY & LOOP CLOSURE UNIT TESTS ===")
     test_normal_estimation()
@@ -345,4 +358,5 @@ if __name__ == "__main__":
     test_camera_check_separates_same_view_from_other_view()
     test_loop_closure_needs_camera_agreement()
     test_standing_still_does_not_drift_before_second_keyframe()
+    test_update_without_odometry_does_not_jump_the_pose()
     print("=== ALL SLAM ACCURACY TESTS PASSED SUCCESSFULLY! ===")

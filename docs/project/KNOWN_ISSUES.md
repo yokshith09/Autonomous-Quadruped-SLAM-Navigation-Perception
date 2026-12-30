@@ -44,9 +44,9 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   within ~4 mm of it. The gate rejects most; the accepted tail still adds most of the error growth. A 90 deg view
   raises acceptance (24 -> 31 %) but not match accuracy. Suspected: unlevelled scan band up to 0.60 m with +-5.8 deg
   walking roll; needs a live test. Leg odometry is ~3.7 % short in scene 1 (no scene 1 scale).
-- **No-odometry update is ungated**: when a SLAM step gets no actuation message (4 of 27000 updates in run 223030),
-  `ICPPoseEstimator.update` accepts the free 3-DoF ICP with only the 0.80 m step limit (`core/slam.py:672-681`);
-  one such update jumped the pose 14.6 cm at 1344 s. Rare; not fixed (no measurable replay effect).
+- **No-odometry update was ungated** (fixed 2026-12-30, F86): an update with zero summed odometry took the free 3-DoF
+  ICP with only the 0.80 m step limit and once jumped the pose 14.6 cm (run 223030, 1344 s). Zero odometry now gates
+  ICP like any reading. Replay effect within noise; final result runs (3ee8edf) are from before the fix.
 - **Wrong large loop closures** were the main failure mode before F61; the robust pose graph limits but does not
   eliminate them.
 - **Map recall in rubble is bounded**: a 2D slice sees only the near side of blocks; recall > 95 % against raw truth is

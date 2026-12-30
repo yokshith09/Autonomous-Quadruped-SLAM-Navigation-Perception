@@ -523,3 +523,14 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   `benchmarks_tum_pioneer.md` still show the older 25.9 / 40.5 cm.
 - Not met: ATE under 11 cm (seed means 16.9 scene 1, 16.8 scene 2), wall F1 over 95 %, scene 2 building crossing,
   zero contacts in scene 2.
+
+## 2026-12-30 - F86 zero odometry gates scan matching (test first, replays only)
+
+- `core/slam.py` `ICPPoseEstimator.update`: odometry is summed between updates, so zero odometry means the body did
+  not move. It now gates ICP like any other reading; before, free 3-DoF ICP with only the 0.80 m step limit was taken.
+  Test `test_update_without_odometry_does_not_jump_the_pose` failed first (15 cm jump), passes now; 107 tests pass.
+- Seeded replays (seeds -1/1/2/3), ATE cm: 223030 14.15/10.76/12.55/13.82 -> 14.18/10.74/12.70/13.82 (12.8 -> 12.9);
+  032428 17.23/25.01/23.75/17.75 -> 20.97/21.46/13.81/22.21 (20.9 -> 19.6); scene 2 012455 identical (16.8).
+  Scene 1 mean over 8: 16.9 -> 16.2 cm, within the seed spread. Kept as a bug fix, not as an accuracy gain.
+- The LIMO branch is not affected: `ros2_main.py` turns on `SLAMAgent.zupt`, so zero-odometry updates never reach ICP.
+- No live run with this fix. The final tables (`FINAL_RESULTS_2026-12-30.md`) stay pinned to 3ee8edf.
