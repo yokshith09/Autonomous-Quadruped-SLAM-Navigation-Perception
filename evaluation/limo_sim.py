@@ -206,6 +206,21 @@ def world(name, rng):
             w.office_chair(cx, cy, turn=0.3 + 0.5 * k)
         start = (-0.2, -0.03, 0.0) if name == "aisle" else (-4.5, -0.3, 0.0)    # aisle_in: drives in as the robot did
         return w, start, {"aisle": (-2.5, -1.2, 1.2, 0.3), "hall": (-6, -3, -2.5, 3)}
+    if name == "tables":      # modelled on robot run limo_20261230_144914 (hall): table blocks whose legs the lidar sees
+                              # and whose low frames close them on every side (camera only); the lidar sees the floor
+                              # under them as open
+        for a in ((-5, -4, 5, -4), (-5, 4, 5, 4), (-5, -4, -5, 4), (5, -4, 5, 4)):
+            w.wall(*a)
+        for x0, x1 in ((-5.0, -3.2), (-2.2, -0.2)):
+            for x in (x0, x1):
+                w.box(x - 0.015, -3.0, x + 0.015, 2.5, LOW)
+            for y in (-3.0, 2.5):
+                w.box(x0, y - 0.015, x1, y + 0.015, LOW)
+            for x in (x0 + 0.05, x1 - 0.05):
+                for y in np.arange(-2.95, 2.5, 1.2):
+                    w.box(x - 0.02, y - 0.02, x + 0.02, y + 0.02)
+        return w, (2.5, 0.0, math.pi), {"aisle1": (-3.2, -3, -2.2, 2.5), "aisle2": (-0.2, -3, 1.0, 2.5),
+                                        "open": (1.0, -4, 5, 4), "top": (-5, 2.5, 5, 4)}
     raise SystemExit(f"unknown world {name}")
 
 
