@@ -828,3 +828,14 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   "floor the camera never saw near a long camera-marked frame" had no effect (the camera sees over low frames) and was
   reverted. Still open; the map snapshots of the next robot run are the next evidence.
 
+
+## 2026-12-30 (night, LIMO): robot run 164915 evaluated
+
+- Robot run `limo_20261230_164915` of `303b09b` (900 s cap, 0.25 m/s): the coverage agent found no reachable uncovered
+  floor at 725 s and drove home (0.04 m, own estimate, 792 s). 136.4 m driven, 98.2 m2 covered of 130.8 m2 mapped free
+  (144914: 72.4), 4 rooms, 0 bumps (2), 0 recovery back-offs (4), longest stall 18.3 s (23.0), no lidar point within 3 cm
+  of the body in 7936 scans (44 in 144914, same method), 0 agent errors. Results section 19.
+- Aisle visited twice without a bump; no back-out ran (L-S9 back-out still unconfirmed on the robot). No table-hall
+  target left unreached; L-S10 has no fix and stays open.
+- Run copied to `E:\project_phase1\best_results_backup\limo_20261230_164915`.
+- Next (owner, 31 Dec): repeat robot runs and scenarios, then the crime-detection model (after the open tasks).

@@ -512,3 +512,50 @@ high, sees over a low frame onto the floor behind it (40 % of the floor under a 
 targets of robot run 144914), so "never seen by the camera" does not mark floor under a table. Reverted. Sources
 `runs/sim/TB_base`, `TB_fix`, `TB_30dec.txt` (git-ignored). Open: L-S10.
 
+
+## 19. Robot run of commit 303b09b (30 Dec 2026, lab, 0.25 m/s, 900 s cap): limo_20261230_164915
+
+`python3 ros2_main.py --max-speed 0.25 --max-time 900 --record`. Uncommitted changes on the robot: run files only.
+Table from `python -m evaluation.limo_results` and `summary.json`. The last three rows come from one scratch check (not
+in the repo) run on all three bags the same way. Near-body means a lidar point within 3 cm of the body box (half
+length 0.161 m, half width 0.110 m). Re-driven means driven length over 0.3 m cells first driven more than 30 s earlier,
+counted up to the moment the robot turned home. Run 164915 had a 900 s cap and the others 600 s, so its driven
+and covered numbers are not comparable one to one. The near-body counts differ a little from the ones in section 18 (69 and
+50), because that section used a different clock alignment and point filter. The same method is used for all three runs here.
+
+| | 161134 (d7549c0) | 144914 (217a4f5) | 164915 (303b09b) |
+|---|---|---|---|
+| End (own estimate) | start, 0.03 m, 582 s | start, 0.04 m, 578 s | start, 0.04 m, 792 s, "exploration complete, back at the start point" |
+| Why it went home | time running out (559 s) | time running out (525 s) | "no uncovered floor left that can be reached (98 m2 covered)" at 725 s, 175 s before the cap |
+| Driven m (odometry) | 83.4 | 98.4 | 136.4 |
+| Covered m2 (of mapped free) | 44.1 (127.8) | 72.4 (130.2) | 98.2 (130.8) |
+| Rooms entered | 5 | 4 | 4 (35, 121, 217, 513 s); the 5th candidate, the aisle dead end at (1.3, 5.6), was found unreachable at 393 s |
+| Bumps | 8 | 2 | 0 |
+| Recovery back-offs | 10 | 4 | 0 |
+| Longest stall s | 95.7 | 23.0 | 18.3 |
+| Stops for a moving person (`waits_for_people`) | | | 18 |
+| Agent errors | 0 | 0 | 0 |
+| Scans with a point within 3 cm of the body | 65, at 268-275 s (least 0.0 cm) | 44, at 375-382 s (least 1.5 cm) | 0 of 7936 |
+| Re-driven before going home | 30.6 of 80.0 m (38 %) | 19.3 of 90.8 m (21 %) | 28.0 of 127.5 m (22 %) |
+
+**Aisle (L-S9).** The robot drove into the aisle at about (1.6, 0.7-4.5) during 131-200 s: 9.0 m driven, four
+manoeuvres, no bump, out again. It came back at 382-398 s (up to y = 3.68), found the target (1.32, 5.62) unreachable at
+393 s and left. No back-out manoeuvre ran in this run. The new back-out direction was therefore not tested on the robot,
+and "points within 15 cm" never logged (no manoeuvre failed). Whether the chairs stood as in run 144914 is not recorded.
+
+**Under the tables (L-S10).** The path stays in the four aisles of the table hall (x about -5.2, -3.9, -2.0, -0.3;
+`map.png`). Of the 45 distinct coverage targets, 22 were never approached within 0.6 m. None of those 22 lies in the
+table hall (x < 0, y < -1). All of them are view points in the rooms, from which the camera sees the floor without the
+robot going there. The targets near (-5, -7.5) were reached along the left aisle (684-714 s). One "three manoeuvres
+here without getting through" at 645 s: the robot stayed within 0.3 m of (-3.88, -3.43) from 634 to 653 s.
+The only other such wait of more than 12 s was 718-731 s, at the end of the left aisle, just before it went home. No code for L-S10 changed since run 144914,
+so this run does not show it fixed. It only shows the lure did not cost time this time. Map snapshots: `maps/*.npz`,
+14 files.
+
+**Re-driving.** About a fifth of the exploring distance passes over floor driven earlier, the same share as run 144914.
+Of the 28.0 m: 8.1 m in the
+table hall (x < 0, y < -1), 7.0 m in the aisle at x 0.8-2.4 (two visits), 4.9 m within 2 m of the start (the hub between
+the rooms), 7.9 m elsewhere.
+
+**Remaining on the robot:** two more repeats of this code, a back-out case (L-S9 confirmation), and touch counts from the
+video. The 900 s cap was enough: the run ended by itself at 792 s.

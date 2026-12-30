@@ -76,6 +76,12 @@ marks); L-S10 floor under table blocks mapped free and chosen as target 5 times 
 given up at a camera mark for the whole run, or no target on lidar-only floor among legs). **[owner]** next runs:
 `--max-time 1200` (whole lab), 3 repeats with the final code, scenarios (half-open door, a person, chairs in the aisle,
 tight start), one other area; tape the end distance, count touches on video.
+30 Dec 2026 (evening): robot run 164915 of `303b09b` evaluated (results section 19): exploration finished by itself
+at 725 s ("no uncovered floor left that can be reached"), home 0.04 m at 792 s, 98.2 m2 covered, 0 bumps, 0 near-body
+scans, longest stall 18.3 s. L-S9: no back-out ran, so the new back-out direction is still untested on the robot. L-S10:
+no target left unreached in the table hall this run, but no code changed for it: still open. **[owner]** next (31 Dec):
+2 repeats of `303b09b` at `--max-time 900` from the same spot, one run from another start pose, scenarios (person,
+chair in the aisle, half-open door); tape the end distance, count touches on video. Then the crime-detection model.
 
 Full classified audit (completed / partial / improper / pending / blocked) and dependency order: `STATUS_AUDIT.md`.
 
