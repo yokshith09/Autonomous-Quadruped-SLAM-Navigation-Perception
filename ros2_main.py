@@ -476,6 +476,22 @@ def seen_floor_window(grid, driven, pose):
     return out
 
 
+def room_to_turn(pts, r=0.25):
+    """True when nothing is within r of the robot's centre: it can turn in place here (body corners reach 0.195 m)."""
+    return len(pts) == 0 or float(np.min(np.hypot(pts[:, 0], pts[:, 1]))) > r
+
+
+def back_out_target(roomy, pose):
+    """Where backing out should lead, in the robot frame: the last place it had room to turn in (roomy, world x, y),
+    else 0.9 m straight back. Run limo_20261230_144914 (353.8 s), facing out of an aisle, backed 0.8 m into its dead end."""
+    if roomy is not None:
+        dx, dy = roomy[0] - pose.x, roomy[1] - pose.y
+        if 0.4 < math.hypot(dx, dy) < 3.0:
+            c, s = math.cos(pose.yaw), math.sin(pose.yaw)
+            return (c * dx + s * dy, -s * dx + c * dy)
+    return (-0.9, 0.0)
+
+
 def path_target(path, target_msg, pose, ahead_m=0.8):
     """Where a manoeuvre should lead, in the robot frame: the path point ahead_m further on, else the current target."""
     if path:
@@ -759,6 +775,7 @@ def main(argv=None):
     next_tick = t0
     last_print = last_safety_print = last_status = -1e9
     last_map_save = -1e9
+    roomy = None
     cam_ttl_s = float(profile.get("camera_mark_ttl_s", 0))
     last_cam_expire = 0.0
     driven_m, prev_odom, return_started, retreat = 0.0, None, None, None
@@ -909,6 +926,8 @@ def main(argv=None):
                 waiting = 0.0 < robot.waiting_s <= limo.WAIT_S      # for a person: neither a blockage nor a stall
                 if waiting:
                     last_wait = t
+                if step % 5 == 2 and room_to_turn(robot.near_points()):
+                    roomy = (pz.x, pz.y)               # the last place it could turn in: backing out leads there
                 if math.hypot(pz.x - stall["anchor"][0], pz.y - stall["anchor"][1]) < 1e-9 and man is None:
                     man_tries = 0                      # real progress since the last manoeuvre
                 if live and man is None and recovery.action is None and t >= man_wait and (
@@ -919,7 +938,7 @@ def main(argv=None):
                     back_out = getattr(frontier, "boxed_in", False) or t < man_back_until or (
                         tgt is None and robot.blocked_s > 0.0)
                     if back_out:
-                        tgt = (-0.9, 0.0)
+                        tgt = back_out_target(roomy, pz)
                     seen = seen_floor_window(mapping.grid, driven, pz)
                     plan = lambda: [] if tgt is None else local_motion.plan_manoeuvre(
                         np.vstack([robot.near_points(), map_points_near(1.2)]), tgt, seen, back_out)

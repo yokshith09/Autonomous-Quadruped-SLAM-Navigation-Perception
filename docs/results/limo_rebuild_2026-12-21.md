@@ -487,3 +487,19 @@ New simulator worlds `aisle` (starts in the dead end) and `aisle_in` (drives in 
 `aisle` seed 1 wedged 221.7 s after turning in place into an unseen chair wheel (11 touches); `aisle_in` touches in 2 of
 4 runs. Simulation, not robot results.
 
+**Back out towards the last place with room to turn (30 Dec, after section 18).** The robot keeps the last pose where
+nothing was within 0.25 m of its centre (it can turn in place there); backing out leads there instead of 0.9 m straight
+back when that place is 0.4-3 m away. Test `test_backs_out_towards_the_last_place_with_room_to_turn`. Simulation, 4 seeds,
+`--hard --speed 0.25` (sources `runs/sim/BO_*`, git-ignored; baselines `AISLE_base`, `AISLE_in_log`, `FINAL_30dec.txt`):
+
+| | before | after |
+|---|---|---|
+| 9 older worlds, 600 s | `FINAL_30dec.txt` | identical, line for line |
+| `aisle_in` seed 0 max stall s | 44.8 | 22.4 |
+| `aisle_in` seed 2 max stall s | 20.1 | 18.1 |
+| `aisle_in` seeds 1, 3 | | unchanged |
+| `aisle` seed 2 touches (contact s) | 1 (0.0) | 8 (0.1), same chair arm at (-1.75, -0.1) on the way home, no back-out involved (the run takes another course from 6 s on) |
+| `aisle` seeds 0, 1, 3 | | unchanged (seed 1 still wedged 221.7 s by the unseen chair wheel) |
+
+The robot case (already facing the mouth) is not modelled by these worlds; the next robot run shows it.
+

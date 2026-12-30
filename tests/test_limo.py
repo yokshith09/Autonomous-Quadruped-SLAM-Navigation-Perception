@@ -689,3 +689,18 @@ def test_compiled_astar_and_vectorized_frontier_helpers():
         assert fa._visible_unknown(20, 20, 90, 50, min_need=3) == 3
     finally:
         planner.GRADED_COST = saved_g
+
+
+def test_backs_out_towards_the_last_place_with_room_to_turn():
+    # Robot run limo_20261230_144914, 353.8 s: facing out of an aisle too narrow to turn in, backing out "straight
+    # behind" took it 0.8 m into the dead end. The last place it could turn in was ahead (the aisle's mouth).
+    from collections import namedtuple
+    from ros2_main import back_out_target, room_to_turn
+    Pose = namedtuple("Pose", "x y yaw")
+    assert back_out_target((1.2, 0.1), Pose(0.0, 0.0, 0.0))[0] > 0.0          # turned towards the mouth already
+    assert back_out_target((-1.0, 0.0), Pose(0.0, 0.0, 0.0))[0] < 0.0         # just drove in: the mouth is behind
+    assert back_out_target((0.2, 0.0), Pose(0.0, 0.0, 0.0)) == (-0.9, 0.0)    # here already, or unknown
+    assert back_out_target(None, Pose(0.0, 0.0, 0.0)) == (-0.9, 0.0)
+    side = np.linspace(-0.8, 0.8, 40)
+    aisle = np.vstack([np.column_stack([side, np.full(40, 0.19)]), np.column_stack([side, np.full(40, -0.19)])])
+    assert not room_to_turn(aisle) and room_to_turn(aisle * 3.0) and room_to_turn(np.zeros((0, 2)))
