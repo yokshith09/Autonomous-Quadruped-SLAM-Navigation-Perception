@@ -146,6 +146,7 @@ Raise `--max-time` (e.g. 600) and `--max-speed` (at most 0.20 at first) once ste
 | `summary.json` | end reason, duration, loop time p50/p95, overruns, agent errors, returned to start, final pose, loop closures |
 | `trajectory.csv` | estimated pose and raw wheel-odometry pose per control step |
 | `map.png`, `occupancy_log_odds.npy` | the map |
+| `maps/<t>.npz` | the map and the camera marks every 60 s (float16): what the robot knew when it chose a target |
 | `knowledge_graph.json`, `mission_timeline.md` | rooms, doorways, events |
 | `manifest.json`, `uncommitted.diff` | exact code (commit + any local changes), arguments, profile |
 
