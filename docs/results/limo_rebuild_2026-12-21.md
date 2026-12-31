@@ -597,8 +597,11 @@ Snapshots 0443-0444: a black foot rail along the floor under the table, below th
 margin). 578-623 s: under a table among cantilever-chair runners (snapshots 0512-0518); "points within 15 cm: camera 21"
 at 616 s. These are real runners: L-S10 (targets under tables) cost about 45 s here.
 
-**Revisits (owner's report).** 142654 drove to the passage near (1.4, 5.0) at 146-221 s, 700-760 s and 775-860 s:
-rooms behind it ((1.1, 4.4), (-1.6, 5.7), (0.0, 5.7), (-0.5, 2.4)) are given up "for now" and chosen again later.
+**Revisits (owner's report).** 142654 drove to the passage near (1.4, 5.0) at 146-221 s, 700-760 s and 775-860 s.
+146-221 s: room (1.1, 4.4) entered at 148 s, then room (-0.5, 2.4) tried from there through the passage (stuck, bump at
+186.6 s, back-off). 700-760 s: rooms not entered before, (-1.6, 5.7) (way closed on the map, given up at 733.6 s) and
+(0.0, 5.7). Room (-0.5, 2.4) was entered at 811 s from the hub side, not through the passage. So the later visits went
+to rooms not yet entered; the cost is the first attempt through the cluttered passage. One sample: no code change.
 
 **Fix (after these runs, not yet on the robot).** `forget_specks` keeps lone camera marks within 0.35 m
 (`STAR_BASE_M`) of a thin post the lidar sees (a lidar component shorter than 0.25 m). Marks in open floor and past
