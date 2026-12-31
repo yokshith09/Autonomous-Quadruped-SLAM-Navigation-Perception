@@ -839,3 +839,15 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   target left unreached; L-S10 has no fix and stays open.
 - Run copied to `E:\project_phase1\best_results_backup\limo_20261230_164915`.
 - Next (owner, 31 Dec): repeat robot runs and scenarios, then the crime-detection model (after the open tasks).
+
+
+## 2026-12-31 (LIMO): robot runs 142654 and 144600 evaluated; star-base marks kept
+
+- Two robot runs of `303b09b` (900 s, 0.25 m/s): 142654 (same start) 3 bumps, 92.1 m2 covered, 6 rooms; 144600 (start
+  turned 180 deg, chair in front) 0 bumps, 107.8 m2, 4 rooms. Both home by their own estimate (owner: at the start mark).
+  Results section 20. Board confirmed: NVIDIA Orin Nano Developer Kit, 6 cores, 7.3 GiB.
+- Cause of two bumps: the doorway recheck forgot the lone camera marks of stool and chair base arms. Fix in
+  `ros2_main.py` `forget_specks` (keep lone marks within 0.35 m of a thin lidar post); acceptance test first; 158 tests
+  pass; simulator 40 runs unchanged against sections 17-18. Status line label for the back-off corrected.
+- Aisle stops were a real table foot rail; the 144600 stall was under a table (L-S10, still open).
+- Runs copied to `E:\project_phase1\best_results_backup`. Not yet on the robot: copy the code, then repeat runs.

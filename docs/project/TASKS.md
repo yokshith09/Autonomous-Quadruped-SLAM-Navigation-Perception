@@ -116,3 +116,8 @@ sealing rooms). Status of each beyond "not recorded as done" is UNCLEAR; check `
 | 2026-11-15/16 | Phase II report, architecture figures, slides (final order for five speakers) |
 | 2026-11-18 | README rewritten; building claim corrected in README |
 | 2026-12-11 | Project knowledge base (`CLAUDE.md`, this folder) |
+31 Dec 2026: robot runs 142654 / 144600 of `303b09b` evaluated (results section 20). Fixed after them (not yet on the
+robot): doorway recheck no longer forgets star-base arm marks near a thin post. Open: L-S10 (144600 stalled under a
+table), L-S5 (1.7 cm wall graze), revisits of a cluttered passage (rooms given up "for now" chosen again), L-S9.
+**[owner]** copy the code to the robot; tape widths and the stool / chair base radius; battery voltage before and after
+(`ros2 topic echo /limo_status --once`); repeat runs.

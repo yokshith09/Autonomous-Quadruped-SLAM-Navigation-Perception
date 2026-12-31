@@ -151,6 +151,8 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   front-right corner on a wheel no sensor sees, 0.34 m beside the centre post, during a forward manoeuvre. Keeping the
   body clear of such wheels by distance alone needs about 0.41 m from every thin post (0.30 m base + 0.11 m half
   width, an estimate), which would also close gaps narrower than about 0.82 m between two chairs: not done.
+  Robot run 142654 (31 Dec) bumped a stool base 3 s after the doorway recheck forgot its arm marks: fixed (D41),
+  not yet run on the robot. Base radius 0.35 m is an estimate until the owner tapes a stool and a chair.
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).

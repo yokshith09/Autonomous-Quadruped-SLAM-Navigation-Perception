@@ -40,6 +40,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 GRID_RES = 0.05
 STALE_S = 0.5          # no /scan or /odom for this long: stop the robot and pause the agents
 SENSOR_WAIT_S = 15.0
+STAR_BASE_M = 0.35     # reach of a stool / office chair base around its centre post (about 0.30 m, plus a cell)
 
 
 def load_profile(path):
@@ -357,6 +358,13 @@ class DepthInput:
         drop = occ & (st[lab, cv2.CC_STAT_AREA] < 3)
         ys, xs = disk_cells(self.grid, pose.x, pose.y, keep_m)
         drop[ys, xs] = False
+        # Lone marks around a thin post the lidar sees are the arms of a stool or chair base, not stray pixels: robot
+        # run limo_20261231_142654 forgot them at 727.4 s and bumped the stool base at 730.3 s.
+        _, plab, pst, _ = cv2.connectedComponentsWithStats((self.lidar_n >= 3).astype(np.uint8), connectivity=8)
+        size = np.maximum(pst[:, cv2.CC_STAT_WIDTH], pst[:, cv2.CC_STAT_HEIGHT]) * self.grid.res
+        post = (plab > 0) & (size[plab] < limo.OBJ_SIZE)
+        r = int(round(STAR_BASE_M / self.grid.res))
+        drop &= ~(cv2.dilate(post.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)) > 0)
         self.layer.L[drop] = 0.0
         self.grid.grid_log_odds[drop & (self.lidar_n < 3)] = 2 * self.grid.l_free      # free, as the lidar saw it
         return int(np.count_nonzero(drop))
@@ -1063,8 +1071,8 @@ def main(argv=None):
                     last_status = t
                     m = measurements(locomotion.robot, depth, mapping.grid, rows, driven_m, slam.pose_estimator.pose)
                     tgt = bus.get_latest("frontier/target")
-                    goal = "returning to start" if return_started is not None or frontier.temp_return or (frontier.state == "MISSION_COMPLETE" and not frontier.keep_exploring) \
-                        else (f"exploring, target ({tgt.target_wx:+.1f}, {tgt.target_wy:+.1f})" if tgt else "exploring")
+                    goal = "returning to start" if return_started is not None or (frontier.state == "MISSION_COMPLETE" and not frontier.keep_exploring) \
+                        else "backing off after being stuck" if frontier.temp_return else (f"exploring, target ({tgt.target_wx:+.1f}, {tgt.target_wy:+.1f})" if tgt else "exploring")
                     status.clear()
                     status.update({"run": run_id, "t_s": round(t), "goal": goal, "motion": locomotion.state_str,
                                    **m, "cmd": f"v {io.last_cmd[0]:.2f} m/s, w {io.last_cmd[1]:+.2f} rad/s",

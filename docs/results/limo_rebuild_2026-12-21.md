@@ -559,3 +559,52 @@ the rooms), 7.9 m elsewhere.
 
 **Remaining on the robot:** two more repeats of this code, a back-out case (L-S9 confirmation), and touch counts from the
 video. The 900 s cap was enough: the run ended by itself at 792 s.
+
+
+## 20. Robot runs of commit 303b09b, 31 Dec 2026 (lab, 0.25 m/s, 900 s cap): limo_20261231_142654, limo_20261231_144600
+
+Both runs on `303b09b` (the recorded `uncommitted.diff` lists only old run folders deleted on the robot). 142654: same
+start as 164915. 144600: start turned 180 deg and a chair put in front. Robot board: NVIDIA Orin Nano Developer Kit,
+6 cores, 7.3 GiB memory (`cat /proc/device-tree/model; nproc; free -h`). Battery not recorded. The owner reports that
+both runs ended at the start mark (no tape figure given).
+
+| | 164915 (sec. 19) | 142654 | 144600 |
+|---|---|---|---|
+| End | exploration finished, 792 s | time limit, return at 846 s, 883 s | time limit, return at 839 s, 879 s |
+| Driven m | 136.4 | 143.7 | 157.4 |
+| Free floor / covered m2 (`limo_results`) | 130.8 / 98.2 | 134.7 / 92.1 | 131.0 / 107.8 |
+| Rooms entered | 4 | 6 | 4 |
+| Bumps felt | 0 | 3 (186.6, 730.3, 741.7 s) | 0 |
+| Recoveries | 0 | 1 (768.6 s, clear) | 0 |
+| Longest stall s | 18.3 | 27.9 | 17.9 |
+| Safety stops / waits for people | | 622 / 13 | 402 / 5 |
+| Scans with a point within 3 cm of the body | 0 of 7936 | 30 of 8850, 156-159 s (least 0.8 cm) | 16 of 8803, 343-345 s (least 1.7 cm) |
+| Re-driven before going home | 28.0 of 127.5 m (22 %) | 35.0 of 141.8 m (25 %) | 36.5 of 154.0 m (24 %) |
+| Loop p95 ms | 51.6 | 61.5 | 53.6 |
+
+**Bumps of 142654, from the snapshots.** 186.6 s: in the passage near (1.4, 5.0) beside the stool room. 730.3 s: a
+stool's five-arm base straight ahead (snapshots 0608-0609). 741.7 s: an office-chair base with castors (0611-0612). At
+727.4 s, 3 s before the second bump, the doorway recheck (`forget_specks`) forgot 81 lone camera marks; map snapshots 720
+and 780 s show lone camera marks about 0.28 m from a lidar post at about (0.85, 5.6) before and none after. The 0.8 cm
+close call at 156-159 s is a wall (snapshot 0114). Owner's report: stool legs and a wall touched (video times not given).
+
+**Stops in a free aisle (owner's report).** At 538-563 s in the aisle at x about -3.9 the lidar's nearest point was
+0.3-0.6 m, the camera's 0.14-0.17 m at +-90 deg (from the robot centre; these are remembered camera marks). Map snapshot
+600 s: a straight line of camera-only marks about 0.24 m from the path, with a few lidar cells (table legs) on it.
+Snapshots 0443-0444: a black foot rail along the floor under the table, below the lidar. Real obstacle, not a phantom.
+
+**144600.** 1.7 cm close call at 343-345 s: driving along a wall towards a door (snapshots 0284-0286; L-S5, 5 mm side
+margin). 578-623 s: under a table among cantilever-chair runners (snapshots 0512-0518); "points within 15 cm: camera 21"
+at 616 s. These are real runners: L-S10 (targets under tables) cost about 45 s here.
+
+**Revisits (owner's report).** 142654 drove to the passage near (1.4, 5.0) at 146-221 s, 700-760 s and 775-860 s:
+rooms behind it ((1.1, 4.4), (-1.6, 5.7), (0.0, 5.7), (-0.5, 2.4)) are given up "for now" and chosen again later.
+
+**Fix (after these runs, not yet on the robot).** `forget_specks` keeps lone camera marks within 0.35 m
+(`STAR_BASE_M`) of a thin post the lidar sees (a lidar component shorter than 0.25 m). Marks in open floor and past
+the end of a wall (a doorway) are still forgotten. Test `test_door_recheck_keeps_star_base_marks_around_a_thin_post`
+(failed before the change); 158 tests pass. Simulator, 10 worlds x 4 seeds, hard, 600 s
+(`runs/sim/STARBASE_31dec.txt`, git-ignored): touches per world identical to section 17 and to `tables` of section 18
+(doors 10, laboffice 18, labrover 2, pocket 27, tables 1/0/109/36, others 0). The simulator has no doorway-recheck case
+near a chair, so it shows no regression, not the fix. Status line: "backing off after being stuck" instead of
+"returning to start" during the stuck back-off.

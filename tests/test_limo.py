@@ -704,3 +704,33 @@ def test_backs_out_towards_the_last_place_with_room_to_turn():
     side = np.linspace(-0.8, 0.8, 40)
     aisle = np.vstack([np.column_stack([side, np.full(40, 0.19)]), np.column_stack([side, np.full(40, -0.19)])])
     assert not room_to_turn(aisle) and room_to_turn(aisle * 3.0) and room_to_turn(np.zeros((0, 2)))
+
+
+def test_door_recheck_keeps_star_base_marks_around_a_thin_post():
+    """Robot run limo_20261231_142654: the door recheck forgot the stool's star-base arm tips (lone camera marks
+    0.28 m from the centre post the lidar saw) at 727.4 s and the robot bumped the base at 730.3 s. Lone marks around a
+    thin post stay; lone marks in open floor or past the end of a long wall (a doorway) are still forgotten."""
+    from core.grid import BayesianOccupancyGrid
+    from ros2_main import DepthInput
+
+    grid = BayesianOccupancyGrid(-2.0, 3.0, -2.0, 2.0, 0.05)
+    grid.grid_log_odds[:] = grid.l_min
+    di = DepthInput({}, grid)
+
+    def cell(x, y):
+        gx, gy = grid.world_to_grid(x, y)
+        return gy, gx
+
+    di.lidar_n[cell(1.0, 0.0)] = 5                       # stool centre post
+    gx, gy0 = grid.world_to_grid(2.0, -1.0)
+    _, gy1 = grid.world_to_grid(2.0, 0.5)
+    di.lidar_n[gy0:gy1 + 1, gx] = 5                      # long wall ending at a doorway
+    arm, open_floor, doorway = cell(1.27, 0.0), cell(1.0, 1.2), cell(2.0, 0.8)
+    for c in (arm, open_floor, doorway):
+        di.layer.L[c] = di.layer.HI
+
+    di.forget_specks(SimpleNamespace(x=-1.5, y=0.0, yaw=0.0))
+
+    occ = di.layer.occupied()
+    assert occ[arm]
+    assert not occ[open_floor] and not occ[doorway]
