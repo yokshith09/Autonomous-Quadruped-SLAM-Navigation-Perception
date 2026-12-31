@@ -646,3 +646,5 @@ cannot be read from it. Doorway tape widths (65 / 75 / 85 / 100 cm open) are not
 map-accuracy figure is claimed.
 
 One run of this code: one sample. Repeats pending.
+
+Figure: `docs/results/limo_before_after_2026-12-31.png` (final maps and paths of 142654 and 162245, same start; bump lines circled).
