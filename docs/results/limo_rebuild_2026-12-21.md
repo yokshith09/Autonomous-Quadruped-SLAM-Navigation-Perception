@@ -658,3 +658,37 @@ by the scan matcher. Four wall pillars added to the world did not change it (1.6
 reverted). So the `tables` touch counts come from a wrong map. L-S10 needs a world without this start, or the scan
 matcher must fall back to odometry along an unobservable direction (a SLAM change: replay first; F55 degeneracy-aware
 closures were rejected, this would be the front end). Not done.
+
+
+## 22. Look before driving forward after a turn (31 Dec 2026, simulator only). **Not robot results**
+
+**World `tables` repaired.** Start moved from (2.5, 0, pi) to the corner (4.3, -3.3, 135 deg): SLAM error 0.02-0.05 m
+in 8 seeds (was 1.6-2.3 m). Baseline with the corner start (`runs/sim/TB_corner.txt`): touches in 7 of 8 seeds, 235
+contact steps, 30 of 126 distinct coverage targets under the tables.
+
+**Cause of the table touches.** 27 of 28 first contacts were in path following, right after a fast turn round a block
+corner (seed 0: 0.4-0.7 rad/s at 81-85 s, contact at 85.4 s on the block's low frame bar). The camera skips frames while
+turning faster than 0.35 rad/s and the lidar passes over the 9 cm bar; the map had no mark on that bar before the
+contact. Robot run 162245's bump line at 430 s was also during a 0.77 rad/s turn beside a table foot (not proven to be
+the same cause).
+
+**Rule (`core/limo.py` LOOK_RAD).** Forward speed waits while the robot has turned more than 20 deg since the last camera
+frame used (`ros2_main.py` `DepthInput.turned_since_frame`); turning and backing up go on; no image for 1 s switches it
+off. Tests `test_no_forward_drive_where_the_camera_has_not_looked`, `test_camera_turn_since_its_last_frame` (written
+first, failed first); 160 tests pass.
+
+Simulator, hard mode, 0.25 m/s, 600 s: `tables` 8 seeds against `TB_corner`, the other 9 worlds 4 seeds against
+`STARBASE_31dec` (git-ignored files `runs/sim/LOOK*_*.txt`):
+
+| Version | Touch steps (all 44 runs) | Runs touched | Longest stall s | Floor visited mean % |
+|---|---|---|---|---|
+| Baseline | 292 | 12 | 29.1 | 90.7 |
+| v1: all forward motion waits | 14 | 6 | 134.0 | 89.9 |
+| v2: path following only | 134 | 7 | 23.2 | 89.9 |
+| **v3 (kept): path following and straight manoeuvre drives** | **8** | **6** | **26.5** | **89.8** |
+
+v1 held manoeuvre curves too and turned them into turns on the spot (stalls 134 s `pocket`, 65 s `people`). v2 left
+touches in manoeuvre drives after a turn (`tables` 127 in 2 seeds). v3 per world: `tables` 235 -> 0, `doors` 10 -> 0,
+`laboffice` 18 -> 1, `labrover` 2 -> 0, `pocket` 27 -> 3, `labchairs` 0 -> 2, `people` 0 -> 2; every-room counts as
+baseline. Cost: about 1 point less floor visited and longer runs in some worlds (mean end `pocket` 261 -> 336 s,
+`doors` 209 -> 244 s) from the pauses. Not yet run on the robot.

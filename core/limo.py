@@ -32,6 +32,12 @@ LIDAR_MOUNT = (0.12, 0.0, math.radians(-10.5))
 # pushed it with the front corner (gyro 0.6 rad/s for 0.8 commanded, 1.6 s). Walls and door posts keep the narrow margin.
 OBJ_EXTRA = 0.05
 OBJ_SIZE = 0.25      # a cluster of scan points shorter than this, end to end, is a small thing
+# Forward speed waits until the camera has looked within this angle of the heading. The camera skips frames while the
+# robot turns fast and the lidar passes over low bars, so right after a fast turn nothing has looked ahead: simulator
+# world tables hit a table's low frame that way in 7 of 8 seeds (31 Dec 2026), each time while following the path.
+# Path following and straight manoeuvre drives only: holding a manoeuvre's curves turned them into turns on the spot
+# (simulator: stalls of 134 s in pocket, 65 s in people). The camera sees about 30 deg either side.
+LOOK_RAD = math.radians(20.0)
 
 
 def grow_small_things(pts, extra=None, reach=0.8):
@@ -113,6 +119,7 @@ class LimoRobot:
         self._prev_odom = None
         self._pts, self._pts_seq = None, -1
         self.extra_points = None   # callable -> (N, 2) robot-frame camera obstacles
+        self.camera_turned = None  # callable -> rad turned since the camera's last used frame, None if no camera
         self.map_points = None     # callable -> (N, 2) robot-frame map obstacles where the lidar is blind (behind)
         self.moving_points = None  # callable -> (N, 2) robot-frame points of people and other moving things
         self.moving = None         # core.local_motion.MovingObstacles
@@ -150,7 +157,7 @@ class LimoRobot:
         pts = [q for q in pts if q is not None and len(q)]
         return np.vstack(pts) if pts else np.zeros((0, 2))
 
-    def _send(self, v, margin=MARGIN):
+    def _send(self, v, margin=MARGIN, look=False):
         """The only way to /cmd_vel: the safety check may slow or refuse the command, never replace it."""
         w = self._w if self._steered else 0.0
         self._steered = False
@@ -158,6 +165,9 @@ class LimoRobot:
         dt = 0.05 if self._last_send_t is None else min(0.2, max(0.0, now - self._last_send_t))
         self._last_send_t = now
         v = max(-MAX_V, min(MAX_V, v))
+        turned = self.camera_turned() if look and self.camera_turned is not None else None
+        if v > 0.0 and turned is not None and turned > LOOK_RAD:
+            v = 0.0                    # look first: the turn goes on, the drive waits for a camera frame this way
         moving = abs(v) > 1e-3 or abs(w) > 1e-3
         v_ok, w_ok = safe_cmd(self.near_points(), v, w, margin) if moving else (0.0, 0.0)
         waiting = (moving and self.moving is not None and (v_ok != 0.0 or w_ok != 0.0)
@@ -177,9 +187,10 @@ class LimoRobot:
         self.io.cmd_vel(v_ok, w_ok)
 
     def drive(self, v, w, margin):
-        """One command of a manoeuvre, through the same safety check with a smaller margin."""
+        """One command of a manoeuvre, through the same safety check with a smaller margin. Its straight drives (turn rate
+        held to 0.25 rad/s, core/local_motion.py Manoeuvre) look first; its curves (0.48 rad/s) keep their shape."""
         self._w, self._steered = w, True
-        self._send(v, margin)
+        self._send(v, margin, look=abs(w) <= 0.25)
 
     def turn_in_place(self, w):
         """Turn at w on the spot (recovery spin)."""
@@ -187,7 +198,7 @@ class LimoRobot:
         self._send(0.0)
 
     def apply_gait(self, t, speed):
-        self._send(MAX_V * min(1.0, speed / WALK))
+        self._send(MAX_V * min(1.0, speed / WALK), look=True)
 
     def stop_motors(self):
         self._send(0.0)

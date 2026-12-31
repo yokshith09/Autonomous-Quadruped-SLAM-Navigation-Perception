@@ -219,7 +219,9 @@ def world(name, rng):
             for x in (x0 + 0.05, x1 - 0.05):
                 for y in np.arange(-2.95, 2.5, 1.2):
                     w.box(x - 0.02, y - 0.02, x + 0.02, y + 0.02)
-        return w, (2.5, 0.0, math.pi), {"aisle1": (-3.2, -3, -2.2, 2.5), "aisle2": (-0.2, -3, 1.0, 2.5),
+        # Start in a corner: from (2.5, 0, pi) the lidar saw mainly two walls 4 m away and the scan matcher held the
+        # position for 13 s (SLAM error 1.6-2.3 m in every seed; limo_rebuild_2026-12-21.md section 21).
+        return w, (4.3, -3.3, math.radians(135)), {"aisle1": (-3.2, -3, -2.2, 2.5), "aisle2": (-0.2, -3, 1.0, 2.5),
                                         "open": (1.0, -4, 5, 4), "top": (-5, 2.5, 5, 4)}
     raise SystemExit(f"unknown world {name}")
 

@@ -279,6 +279,7 @@ class DepthInput:
         self.msg, self.seq, self.done_seq = None, 0, 0
         self.frames = 0
         self.last_frame_t = self.last_msg_t = -1e9
+        self.last_frame_yaw = None      # heading of the last frame used (core/limo.py LOOK_RAD)
         self.fit = None                 # floor fit result (camera height and tilt measured at start)
         self.last_obstacles = 0         # obstacle pixels (sampled) in the last frame
         self._near = (None, -1)
@@ -331,7 +332,14 @@ class DepthInput:
         self.last_obstacles = len(obs_w)
         self.layer.update(self.grid, obs_w, to_w(floor), t=t, min_points=3)
         self.last_frame_t = t
+        self.last_frame_yaw = pyaw
         return True
+
+    def turned_since_frame(self, yaw, t):
+        """Radians turned since the last frame used; None while no image has come for 1 s (no camera: no waiting)."""
+        if self.last_frame_yaw is None or t - self.last_msg_t > 1.0:
+            return None
+        return abs(math.remainder(yaw - self.last_frame_yaw, 2 * math.pi))
 
     def saw_lidar(self, pts, pose):
         """Count the lidar hits per cell: what the lidar sees as well is no low obstacle."""
@@ -679,6 +687,7 @@ def main(argv=None):
         io.create_subscription(CameraInfo, args.depth_info_topic, depth.on_info, qos_profile_sensor_data)
         perception.extra_obstacles = lambda: depth.near_points_base(slam.pose_estimator.pose)
         locomotion.robot.extra_points = perception.extra_obstacles
+        locomotion.robot.camera_turned = lambda: depth.turned_since_frame(slam.pose_estimator.pose.yaw, t)
     clock = [time.monotonic()]             # set to the mission start below
     agent_log = route_agent_prints(os.path.join(run_dir, "agent_log.txt"), clock)
     bag = None

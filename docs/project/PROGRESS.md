@@ -868,3 +868,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
 - Fix tried: join neighbouring hits under 0.5 m before inserting a scan. `tables` 0.05 m, robot replays unchanged, but 8
   seeds of the chair worlds got worse (touches, stalls up to 462 s, laboffice visited 88.6 -> 79.6 %). Reverted;
   recorded in DECISIONS section C and KNOWN_ISSUES. Code unchanged since `9ac6258`.
+
+## 2026-12-31 (late night, LIMO, no robot): look before driving after a turn
+
+- Simulator world `tables` start moved to a corner (SLAM error 1.6-2.3 m -> 0.02-0.05 m). With a correct map it still
+  touched a table's low frame in 7 of 8 seeds, each time just after a fast turn while following the path (camera skips
+  frames while turning, lidar passes over the bar).
+- New rule (D42): forward speed waits until the camera has looked within 20 deg of the heading; path following and
+  straight manoeuvre drives only. 44 simulator runs: touch steps 292 -> 8, longest stall 26.5 s, visited -0.9 points.
+  Two other versions tried (all moves: 134 s stalls; path following only: 134 touch steps). Tests first; 160 pass.
+- Not on the robot yet: the next robot runs should use this commit.

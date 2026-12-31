@@ -121,3 +121,5 @@ robot): doorway recheck no longer forgets star-base arm marks near a thin post. 
 table), L-S5 (1.7 cm wall graze), revisits of a cluttered passage (rooms given up "for now" chosen again), L-S9.
 **[owner]** copy the code to the robot; tape widths and the stool / chair base radius; battery voltage before and after
 (`ros2 topic echo /limo_status --once`); repeat runs.
+31 Dec 2026 (night): look-before-driving rule (D42, results section 22), simulator only: touch steps 292 -> 8 in 44 runs.
+**[owner]** robot runs of this version (it replaces `9ac6258` for the repeats).

@@ -734,3 +734,38 @@ def test_door_recheck_keeps_star_base_marks_around_a_thin_post():
     occ = di.layer.occupied()
     assert occ[arm]
     assert not occ[open_floor] and not occ[doorway]
+
+
+def test_no_forward_drive_where_the_camera_has_not_looked():
+    """Simulator world tables (8 seeds): after a fast turn round a table corner the robot drove on at once and hit a low
+    frame bar that the lidar passes over; the camera skips frames while turning fast, so nothing had looked that way.
+    Robot run limo_20261231_162245 felt a bump while turning at 0.77 rad/s beside a table foot. Forward speed waits
+    until the camera has looked within 20 deg of the heading; turning and backing up do not wait. Path following and the
+    straight drives of a manoeuvre wait; a manoeuvre's curves keep their planned shape (holding them turned them into
+    turns on the spot: simulator stalls of 134 s)."""
+    io = FakeIO()
+    r = limo.LimoRobot(io)
+    for turned, moves in ((1.0, False), (0.1, True), (None, True)):
+        r.camera_turned = lambda turned=turned: turned
+        r.apply_gait(0.0, 0.75)                                            # path following, straight ahead
+        assert (io.sent[-1][0] > 0.0) == moves, (turned, io.sent[-1])
+    r.camera_turned = lambda: 1.0
+    r.steer_heading(None, 0.0, 1.0)
+    r.apply_gait(0.0, 0.75)
+    assert io.sent[-1][0] == 0.0 and io.sent[-1][1] > 0.0                 # the turn goes on, the drive waits
+    for v, w in ((-0.08, 0.0), (0.12, 0.48)):                              # backing up; a manoeuvre curve
+        r.drive(v, w, limo.MARGIN)
+        assert io.sent[-1] == (v, w)
+    r.drive(0.12, 0.1, limo.MARGIN)                                        # a manoeuvre's straight drive after a turn
+    assert io.sent[-1] == (0.0, 0.1)
+
+
+def test_camera_turn_since_its_last_frame():
+    from core.grid import BayesianOccupancyGrid
+    from ros2_main import DepthInput
+    di = DepthInput({}, BayesianOccupancyGrid(-1.0, 1.0, -1.0, 1.0, 0.05))
+    assert di.turned_since_frame(0.3, t=1.0) is None                   # no frame yet
+    di.last_frame_yaw, di.last_frame_t, di.last_msg_t = 0.2, 10.0, 10.4
+    assert abs(di.turned_since_frame(0.9, t=10.5) - 0.7) < 1e-9          # images coming, last used at 0.2 rad
+    assert abs(di.turned_since_frame(-3.0, t=10.5) - abs(math.remainder(-3.2, 2 * math.pi))) < 1e-9
+    assert di.turned_since_frame(0.9, t=11.6) is None                  # no image for more than 1 s: camera gone
