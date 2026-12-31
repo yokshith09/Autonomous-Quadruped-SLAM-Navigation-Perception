@@ -648,3 +648,13 @@ map-accuracy figure is claimed.
 One run of this code: one sample. Repeats pending.
 
 Figure: `docs/results/limo_before_after_2026-12-31.png` (final maps and paths of 142654 and 162245, same start; bump lines circled).
+
+**Simulator world `tables` is not a valid touch test (31 Dec).** In all 4 seeds the SLAM error at the end is 1.6-2.3 m
+(0.06 m at most in the other 9 worlds; `runs/sim/STARBASE_31dec.txt`). Seed 1, clocks aligned by the speed profile:
+during the start manoeuvre (5-18 s) wheel odometry moved 1.6 m and the estimate 0.02 m; from 19 s it follows, heading
+error stays under 5 deg, and the 1.6-1.7 m offset stays for the whole run. At the start the lidar sees mainly the two
+long side walls (open hall ahead, rear 140 deg blind, table frames invisible to it), so motion along them is not seen
+by the scan matcher. Four wall pillars added to the world did not change it (1.66-1.91 m, `runs/sim/TB_feat.txt`;
+reverted). So the `tables` touch counts come from a wrong map. L-S10 needs a world without this start, or the scan
+matcher must fall back to odometry along an unobservable direction (a SLAM change: replay first; F55 degeneracy-aware
+closures were rejected, this would be the front end). Not done.

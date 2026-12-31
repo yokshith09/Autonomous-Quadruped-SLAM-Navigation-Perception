@@ -154,6 +154,9 @@ Verified on 2026-12-11 unless marked. Each item: what, where, impact. Open work 
   Robot run 142654 (31 Dec) bumped a stool base 3 s after the doorway recheck forgot its arm marks: fixed (D41),
   not yet run on the robot. Base radius 0.35 m is an estimate until the owner tapes a stool and a chair.
 - Obstacles under about 5 cm are invisible to lidar and camera; contact is noticed by `BumpSensor` after 0.8 s.
+- LIMO scan matching can hold the position while the robot drives along two long featureless walls: simulator world
+  `tables` lost 1.6 m in its first 13 s (odometry moved, estimate did not) in all 4 seeds. Not seen on the robot so far
+  (runs end at the start mark), not fixed. Results section 21.
 - Depth of the floor is measured too high beyond about 0.7 m on glossy tiles against a window; the camera is used to 1.1 m.
 - `core/limo.py` needs numba on the robot (0.58.1 with Python 3.8 is tested).
 - "Back at the start" is the robot's own estimate; measure it with a tape.
