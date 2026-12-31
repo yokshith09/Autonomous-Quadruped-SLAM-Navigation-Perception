@@ -851,3 +851,10 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   pass; simulator 40 runs unchanged against sections 17-18. Status line label for the back-off corrected.
 - Aisle stops were a real table foot rail; the 144600 stall was under a table (L-S10, still open).
 - Runs copied to `E:\project_phase1\best_results_backup`. Not yet on the robot: copy the code, then repeat runs.
+
+## 2026-12-31 (evening, LIMO): first robot run of the star-base fix
+
+- `limo_20261231_162245` (`9ac6258`, 900 s cap): finished by itself at 792 s, home at 828 s, 108.1 m2 covered, 6 rooms,
+  0 touches (owner), 0 near-body scans, longest stall 13.8 s, 132 safety stops (622 in 142654), 18 % re-driven. One
+  bump line at 430 s without a seen touch. Battery 11.4 -> 11.1 V. Results section 21. Backed up.
+- Next (owner): 2 repeats of this code, 1 scenario run (person walking past, half-open door), 1 run in another area.

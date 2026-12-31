@@ -611,3 +611,38 @@ the end of a wall (a doorway) are still forgotten. Test `test_door_recheck_keeps
 (doors 10, laboffice 18, labrover 2, pocket 27, tables 1/0/109/36, others 0). The simulator has no doorway-recheck case
 near a chair, so it shows no regression, not the fix. Status line: "backing off after being stuck" instead of
 "returning to start" during the stuck back-off.
+
+
+## 21. Robot run of commit 9ac6258 (star-base fix), 31 Dec 2026 (lab, 0.25 m/s, 900 s cap): limo_20261231_162245
+
+Same start as 142654. Code `9ac6258` (contains `d75c4af`; `uncommitted.diff` lists only deleted run folders). Battery
+11.4 V before, 11.1 V after (`/limo_status battery_voltage`). Owner: no touches on the video; ended at the start mark.
+First copy was cut off by switching the robot off (snapshots incomplete); the bag was complete (189329 of 189329
+messages, sqlite quick_check ok) and the snapshots were copied again (755 rows).
+
+| | 142654 (303b09b) | 162245 (9ac6258) |
+|---|---|---|
+| End | time limit, 883 s | "no uncovered floor left that can be reached" at 792 s, home 828 s, 0.03 m (own estimate) |
+| Driven m | 143.7 | 155.2 |
+| Free floor / covered m2 | 134.7 / 92.1 | 133.3 / 108.1 |
+| Rooms entered | 6 | 6 |
+| Bumps felt / touches seen | 3 / stool legs and a wall | 1 (430.0 s) / 0 |
+| Recoveries | 1 | 0 |
+| Longest stall s | 27.9 | 13.8 |
+| Safety stops / waits for people | 622 / 13 | 132 / 7 |
+| Scans with a point within 3 cm of the body | 30 of 8850 | 0 of 8297 |
+| Re-driven before going home | 35.0 of 141.8 m (25 %) | 27.2 of 152.4 m (18 %) |
+| Loop p95 ms | 61.5 | 53.5 |
+
+**Bump line at 430.0 s** (-3.09, -6.04), table hall, while turning at -0.77 rad/s: snapshots 0370-0372 show a table with a
+low black foot beside the robot. No touch on the video, no lidar point within 3 cm. A wheel held by the foot or a slip
+on the turn; not decided.
+
+**Gaps (owner's tape).** A 50 cm gap between a wall/door and a chair base was passed on the second try (map: 0.46 m at
+(1.33, 4.04), 280 s, snapshot 0227). A 43 cm gap between a stool leg and a wall was not taken: the planner keeps the
+centre 0.15 m from walls and 0.20 m from small things, about 0.35-0.45 m with the 5 cm cells. Margins unchanged
+(D39; this run had no touch). Hall aisles 100 cm (tape); on the map the floor under the tables is free, so aisle width
+cannot be read from it. Doorway tape widths (65 / 75 / 85 / 100 cm open) are not yet paired with map gaps: no
+map-accuracy figure is claimed.
+
+One run of this code: one sample. Repeats pending.
