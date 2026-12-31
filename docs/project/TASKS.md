@@ -14,7 +14,7 @@ starting long runs.
 | T1 | **[owner]** Fix the "through the building" claims in the slides and the Phase II report | Lines listed in `KNOWN_ISSUES.md` K1. Suggested wording: "reached the building's inner room through its north gap" (ours) vs "only reached the south edge" (nearest-frontier). Alternative: re-run scene 2 (T10) |
 | T2 | Correct agent rates in README, slides and report (declared vs actual) | `KNOWN_ISSUES.md` K2. Either document actual rates (20/20/20/2/4/20/2 Hz) or change the scheduler (T13) |
 | T3 | Correct the failure-handling statements in README sections 9, 13, 14 | K3: every agent except Supervisor catches its own errors |
-| T4 | "12 joints" -> "6 joints" in slides and report | K4 (offered, not yet accepted) |
+| T4 | "12 joints" -> "6 joints" in slides and report | K4: report figure done 31 Dec (owner: report only, no PDF rebuild); slides open |
 | T5 | Say that return to start was added after the final runs (or re-run, T11) | K5 |
 | T6 | Report NFR-01: per-scene medians instead of "29 ms" | K6 |
 | T7 | Slides: remove or mark as planned "video clips tagged with crime type", logging and cloud sync | K9 |
