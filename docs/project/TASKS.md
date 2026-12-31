@@ -123,3 +123,5 @@ table), L-S5 (1.7 cm wall graze), revisits of a cluttered passage (rooms given u
 (`ros2 topic echo /limo_status --once`); repeat runs.
 31 Dec 2026 (night): look-before-driving rule (D42, results section 22), simulator only: touch steps 292 -> 8 in 44 runs.
 **[owner]** robot runs of this version (it replaces `9ac6258` for the repeats).
+L-S10 (31 Dec): in the repaired simulator world the robot never drives under a table (0 s in 8 seeds); the robot case
+(open table among chair runners, run 144600) is not simulated: decide from the next robot runs.

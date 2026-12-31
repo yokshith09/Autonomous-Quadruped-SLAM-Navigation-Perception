@@ -692,3 +692,8 @@ touches in manoeuvre drives after a turn (`tables` 127 in 2 seeds). v3 per world
 `laboffice` 18 -> 1, `labrover` 2 -> 0, `pocket` 27 -> 3, `labchairs` 0 -> 2, `people` 0 -> 2; every-room counts as
 baseline. Cost: about 1 point less floor visited and longer runs in some worlds (mean end `pocket` 261 -> 336 s,
 `doors` 209 -> 244 s) from the pauses. Not yet run on the robot.
+
+**L-S10 in the repaired `tables` world (v3, 8 seeds).** 30 of 132 distinct coverage targets lie under the tables (2-6 per
+seed), but the robot's centre was under a table for 0 s in every seed: the closed low frames keep it out and those
+targets are dropped as unreachable. The robot case (run 144600: under a table among chair runners, no closed frame)
+is not in this world, so L-S10 needs the next robot runs' map snapshots, not more simulation.
