@@ -90,6 +90,12 @@ All were replay- or live-tested. Source: `PROGRESS.md`, `RESEARCH.md`, memory `a
   sees, where switching every second had turned away. Reverted.
 - LIMO, 22 Dec: a keep-away of about 0.41 m from every thin post (chair wheels): would close gaps under about 0.82 m
   between chairs (estimate). Not done (KNOWN_ISSUES section 10).
+- LIMO, 31 Dec: scan matcher joins neighbouring beam hits closer than 0.5 m into lines before adding a scan to its map
+  (fixes the position hold along two far walls: simulator `tables` SLAM error 2.26 -> 0.05 m; robot replays of 4 runs
+  end within +-1.6 cm of the old ones). 8 seeds, old -> new: `pocket` touches 81 -> 131 and a 240 s stall,
+  `laboffice` runs with touches 3 -> 7, a 462 s stall, floor visited 88.6 -> 79.6 %, `labrover` touches 3 -> 15.
+  Reverted (`runs/sim/JOIN8_new.txt`, `JOIN_31dec.txt`, git-ignored). A version that joins only collinear wall
+  pieces is untried.
 
 **Lesson recorded:** the front end is limited by the 60-degree sliced camera; drift is only repaired by closures.
 Further accuracy needs a different front end (wider view, visual odometry), not more tuning.

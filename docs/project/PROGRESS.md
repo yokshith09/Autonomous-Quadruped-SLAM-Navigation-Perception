@@ -858,3 +858,13 @@ Run 34 (20261113_232046, 1800 s): ATE 11.7 cm (max 24.5), map accuracy 2.8 cm, p
   0 touches (owner), 0 near-body scans, longest stall 13.8 s, 132 safety stops (622 in 142654), 18 % re-driven. One
   bump line at 430 s without a seen touch. Battery 11.4 -> 11.1 V. Results section 21. Backed up.
 - Next (owner): 2 repeats of this code, 1 scenario run (person walking past, half-open door), 1 run in another area.
+
+## 2026-12-31 (night, LIMO, no robot): tables-world SLAM hold traced; a matcher fix tried and rejected
+
+- Paper notes: table of the three 900 s runs of 31 Dec (`improve/exploration` `7be3c4a`). Figure
+  `docs/results/limo_before_after_2026-12-31.png` (142654 vs 162245).
+- Simulator world `tables` ends 1.6-2.3 m off in all seeds: in the first 13 s the scan matcher held the position while
+  odometry moved 1.6 m (walls 4 m to the side stored as rows of dots). Reproduced offline with exact odometry.
+- Fix tried: join neighbouring hits under 0.5 m before inserting a scan. `tables` 0.05 m, robot replays unchanged, but 8
+  seeds of the chair worlds got worse (touches, stalls up to 462 s, laboffice visited 88.6 -> 79.6 %). Reverted;
+  recorded in DECISIONS section C and KNOWN_ISSUES. Code unchanged since `9ac6258`.
