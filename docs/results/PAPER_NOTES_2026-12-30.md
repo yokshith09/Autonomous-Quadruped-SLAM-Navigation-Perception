@@ -101,6 +101,23 @@ the aisle was visited twice without trouble and no back-out ran, so the back-out
 hall targets were all reached but the under-table floor has no fix (L-S10 open). One run is one sample: repeats pending. Its cap was 900 s, the others 600 s,
 so driven and covered are not comparable one to one.
 
+900 s-cap runs, 31 Dec 2026 (`limo_rebuild_2026-12-21.md` sections 20-21 on `limo-ros2-robot`). Touches counted by the
+owner on video:
+
+| | 164915 (303b09b) | 142654 (303b09b) | 144600 (303b09b, start turned 180 deg, chair in front) | 162245 (9ac6258, star-base fix) |
+|---|---|---|---|---|
+| End | finished by itself 725 s, home 792 s | time limit, 883 s | time limit, 879 s | finished by itself 792 s, home 828 s |
+| Driven m | 136.4 | 143.7 | 157.4 | 155.2 |
+| Covered m2 (of mapped free) | 98.2 (130.8) | 92.1 (134.7) | 107.8 (131.0) | 108.1 (133.3) |
+| Rooms entered | 4 | 6 | 4 | 6 |
+| Bumps felt / touches seen | 0 / not counted | 3 / stool legs, a wall | 0 / not counted | 1 / 0 |
+| Longest stall s | 18.3 | 27.9 | 17.9 | 13.8 |
+| Scans with lidar point within 3 cm of body | 0 of 7936 | 30 of 8850 | 16 of 8803 | 0 of 8297 |
+| Re-driven before going home | 22 % | 25 % | 24 % | 18 % |
+
+Run 142654 bumped a stool base 3 s after the doorway recheck forgot its arm marks; fixed in `d75c4af` (D41). Run
+162245 is the only run of the fix: one sample, repeats pending. Battery 11.4 -> 11.1 V in 162245 (not recorded before).
+
 ## 7. What must be written (honest limits)
 
 - ATE target < 11 cm and wall F1 > 95 % were **not met** (scene 1 seed mean 16.9 cm, scene 2 16.8 cm; F1 70.6-80.0 %).
